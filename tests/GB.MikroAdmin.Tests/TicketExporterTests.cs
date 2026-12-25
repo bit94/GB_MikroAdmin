@@ -9,14 +9,14 @@ public sealed class TicketExporterTests
         new DateTimeOffset(2026, 9, 26, 14, 30, 0, TimeSpan.Zero),
         "limitado",
         TimeSpan.FromHours(2),
-        codes.Select(c => new CreatedHotspotUser(c, c)).ToList());
+        codes.Select(c => new CreatedHotspotUser(c, string.Empty)).ToList());
 
     [Fact]
     public void Csv_starts_with_a_header()
     {
         var csv = TicketExporter.ToCsv(Batch("123456"));
 
-        Assert.StartsWith("Codigo;Usuario;Contrasena;Perfil;Duracion;DuracionTexto;Creado", csv);
+        Assert.StartsWith("PIN;Perfil;Duracion;DuracionTexto;Creado", csv);
     }
 
     [Fact]
@@ -30,13 +30,13 @@ public sealed class TicketExporterTests
     }
 
     [Fact]
-    public void Csv_repeats_the_code_as_user_and_password()
+    public void Csv_writes_the_pin_and_no_password_columns()
     {
         var line = TicketExporter.ToCsv(Batch("445566")).Split('\n')[1].Trim().Split(';');
 
         Assert.Equal("445566", line[0]);
-        Assert.Equal("445566", line[1]);
-        Assert.Equal("445566", line[2]);
+        Assert.Equal("limitado", line[1]);
+        Assert.Equal(5, line.Length);
     }
 
     [Fact]

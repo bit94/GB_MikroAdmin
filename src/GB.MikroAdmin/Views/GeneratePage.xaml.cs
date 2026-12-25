@@ -15,6 +15,7 @@ public partial class GeneratePage : ContentPage
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+        _viewModel.ClearNotice();
         await _viewModel.RefreshAsync();
     }
 }

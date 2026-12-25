@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Windows.Input;
 using GB.MikroAdmin.Core.Models;
 using GB.MikroAdmin.Core.Services;
+using GB.MikroAdmin.Services;
 
 namespace GB.MikroAdmin.ViewModels;
 
@@ -10,7 +11,8 @@ public sealed class InterfacesViewModel : PageViewModel
 {
     private readonly IRouterService _router;
 
-    public InterfacesViewModel(IRouterService router, ConnectionState connection) : base(connection)
+    public InterfacesViewModel(IRouterService router, ConnectionState connection, IDiagnosticLog log)
+        : base(connection, log)
     {
         _router = router;
         RefreshCommand = new AsyncCommand(RefreshAsync);
@@ -20,17 +22,14 @@ public sealed class InterfacesViewModel : PageViewModel
 
     public string Summary => Interfaces.Count == 0
         ? "Sin datos de interfaces."
-        : $"{Interfaces.Count(i => i.Running)} de {Interfaces.Count} interfaces activas";
+        : $"{Interfaces.Count(i => i.Running)}/{Interfaces.Count} activas";
 
     public ICommand RefreshCommand { get; }
 
     public Task RefreshAsync() => RunAsync(async () =>
     {
-        if (!Connection.IsConnected)
-        {
-            Warn("No hay conexión activa con el router.");
+        if (!await EnsureConnectedAsync())
             return;
-        }
 
         var interfaces = await _router.GetInterfacesAsync();
         Interfaces.Clear();

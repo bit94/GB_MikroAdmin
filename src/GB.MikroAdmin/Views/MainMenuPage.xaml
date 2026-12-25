@@ -7,8 +7,7 @@
              Title="Inicio">
   <ScrollView>
     <VerticalStackLayout Padding="16" Spacing="10">
-      <Label Text="Mikro Admin" FontAttributes="Bold" FontSize="28" />
-      <Label Text="Administración de tickets de internet por tiempo." Style="{StaticResource Caption}" />
+      <Label Text="Mikro Admin" FontAttributes="Bold" FontSize="26" />
 
       <Border Style="{StaticResource Card}" BackgroundColor="{StaticResource SurfaceAlt}">
         <Grid ColumnDefinitions="*,Auto">
@@ -20,28 +19,16 @@
         </Grid>
       </Border>
 
-      <Label Text="Operación diaria" Style="{StaticResource SectionTitle}" />
-      <Button Text="Tickets activos" Command="{Binding GoToUsersCommand}" HeightRequest="58" />
-      <Button Text="Generar tickets" Command="{Binding GoToGenerateCommand}" HeightRequest="58" />
-      <Button Text="Histórico de lotes" Command="{Binding GoToHistoryCommand}" HeightRequest="58" />
+      <Button Text="Tickets activos" Command="{Binding GoToUsersCommand}" HeightRequest="52" />
+      <Button Text="Generar tickets" Command="{Binding GoToGenerateCommand}" HeightRequest="52" />
+      <Button Text="Histórico de lotes" Command="{Binding GoToHistoryCommand}" HeightRequest="52" />
 
-      <Label Text="Configuración del router" Style="{StaticResource SectionTitle}" />
-      <Button Text="Perfiles y ancho de banda" Command="{Binding GoToProfilesCommand}" HeightRequest="58" />
-      <Button Text="Interfaces" Command="{Binding GoToInterfacesCommand}" HeightRequest="58" />
+      <Label Text="Router" Style="{StaticResource SectionTitle}" />
+      <Button Text="Perfiles y ancho de banda" Command="{Binding GoToProfilesCommand}" HeightRequest="52" />
+      <Button Text="Interfaces" Command="{Binding GoToInterfacesCommand}" HeightRequest="52" />
 
       <Label Text="Ayuda" Style="{StaticResource SectionTitle}" />
-      <Border Style="{StaticResource Card}">
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-          <VerticalStackLayout Spacing="1" VerticalOptions="Center">
-            <Label Text="Guía de instalación" Style="{StaticResource CardTitle}" />
-            <Label Text="Starlink, router, access points, hotspot, certificado, tickets y cliente final."
-                   Style="{StaticResource Caption}" />
-          </VerticalStackLayout>
-          <Button Grid.Column="1" Text="Abrir" Style="{StaticResource SecondaryButton}"
-                  HeightRequest="38" MinimumWidthRequest="84" Padding="14,0" FontSize="13"
-                  Command="{Binding GoToGuideCommand}" VerticalOptions="Center" />
-        </Grid>
-      </Border>
+      <Button Text="Guía de instalación" Command="{Binding GoToGuideCommand}" HeightRequest="52" />
     </VerticalStackLayout>
   </ScrollView>
 </ContentPage>

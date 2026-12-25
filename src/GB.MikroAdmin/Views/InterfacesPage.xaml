@@ -13,31 +13,18 @@
     <views:RunningColorConverter x:Key="RunningColor" />
   </ContentPage.Resources>
 
-  <Grid RowDefinitions="Auto,Auto,*">
-    <VerticalStackLayout Grid.Row="0" Padding="12" Spacing="10">
-      <Border Style="{StaticResource Card}" BackgroundColor="{StaticResource SurfaceAlt}">
-        <VerticalStackLayout Spacing="1">
-          <Label Text="Conectado a" Style="{StaticResource Caption}" />
-          <Label Text="{Binding Connection.Display}" FontAttributes="Bold" />
-        </VerticalStackLayout>
-      </Border>
-
-      <Grid ColumnDefinitions="*,Auto">
-        <Label Text="{Binding Summary}" VerticalOptions="Center" />
-        <Button Grid.Column="1" Text="Actualizar" Command="{Binding RefreshCommand}" Padding="14,6" />
+  <Grid RowDefinitions="Auto,*">
+    <VerticalStackLayout Grid.Row="0" Padding="12,12,12,0" Spacing="8">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <Label Text="{Binding Summary}" VerticalOptions="Center" Style="{StaticResource Caption}" />
+        <Button Grid.Column="1" Text="Actualizar" Command="{Binding RefreshCommand}" Padding="12,6" />
       </Grid>
 
-      <VerticalStackLayout BindableLayout.ItemsSource="{Binding Notices}">
-        <BindableLayout.ItemTemplate>
-          <DataTemplate x:DataType="vm:Notice">
-            <Label Text="{Binding Text}" FontSize="13"
-                   TextColor="{Binding Severity, Converter={StaticResource NoticeColor}}" />
-          </DataTemplate>
-        </BindableLayout.ItemTemplate>
-      </VerticalStackLayout>
+      <Label Text="{Binding NoticeText}" IsVisible="{Binding HasNotice}" FontSize="13"
+             TextColor="{Binding NoticeLevel, Converter={StaticResource NoticeColor}}" />
     </VerticalStackLayout>
 
-    <CollectionView Grid.Row="2" ItemsSource="{Binding Interfaces}" Margin="12,0,12,12">
+    <CollectionView Grid.Row="1" ItemsSource="{Binding Interfaces}" Margin="12,4,12,12">
       <CollectionView.EmptyView>
         <Label Text="No hay interfaces." Style="{StaticResource Caption}" Margin="0,20" HorizontalOptions="Center" />
       </CollectionView.EmptyView>

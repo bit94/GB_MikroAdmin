@@ -11,24 +11,14 @@
     <views:NoticeColorConverter x:Key="NoticeColor" />
   </ContentPage.Resources>
 
-  <Grid RowDefinitions="Auto,Auto,*">
-    <VerticalStackLayout Grid.Row="0" Padding="12" Spacing="8">
-      <Label Text="Lotes generados" Style="{StaticResource SectionTitle}" />
-      <Label Text="Cada lote conserva sus códigos aunque cierres la aplicación, para poder reimprimirlos o consultarlos."
-             Style="{StaticResource Caption}" />
-      <Button Text="Actualizar" Command="{Binding RefreshCommand}" Padding="14,6" HorizontalOptions="Start" />
+  <Grid RowDefinitions="Auto,*">
+    <VerticalStackLayout Grid.Row="0" Padding="12,12,12,0" Spacing="8">
+      <Button Text="Actualizar" Command="{Binding RefreshCommand}" Padding="12,6" HorizontalOptions="Start" />
+      <Label Text="{Binding NoticeText}" IsVisible="{Binding HasNotice}" FontSize="13"
+             TextColor="{Binding NoticeLevel, Converter={StaticResource NoticeColor}}" />
     </VerticalStackLayout>
 
-    <VerticalStackLayout Grid.Row="1" Margin="12,0" BindableLayout.ItemsSource="{Binding Notices}">
-      <BindableLayout.ItemTemplate>
-        <DataTemplate x:DataType="vm:Notice">
-          <Label Text="{Binding Text}" FontSize="13"
-                 TextColor="{Binding Severity, Converter={StaticResource NoticeColor}}" />
-        </DataTemplate>
-      </BindableLayout.ItemTemplate>
-    </VerticalStackLayout>
-
-    <CollectionView Grid.Row="2" ItemsSource="{Binding Batches}" Margin="12,4,12,12">
+    <CollectionView Grid.Row="1" ItemsSource="{Binding Batches}" Margin="12,4,12,12">
       <CollectionView.EmptyView>
         <Label Text="Todavía no hay lotes guardados." Style="{StaticResource Caption}" Margin="0,30" HorizontalOptions="Center" />
       </CollectionView.EmptyView>

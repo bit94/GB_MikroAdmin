@@ -62,12 +62,17 @@ public sealed class Tik4NetRouterTransport : IRouterTransport
             var limit = RouterOsTime.Parse(r.GetString("limit-uptime"));
             var uptime = RouterOsTime.Parse(r.GetString("uptime")) ?? TimeSpan.Zero;
             var name = r.GetString("name");
+            DateTimeOffset? expiresAt = TicketExpiryMarker.TryParse(r.GetStringOrNull("comment"), out var markerExpiry)
+                ? markerExpiry
+                : null;
             return new HotspotUser(
                 name,
                 r.GetStringOrNull("profile") ?? "default",
                 limit,
                 uptime,
-                online.Contains(name));
+                online.Contains(name),
+                r.GetBool("disabled"),
+                expiresAt);
         }).ToList();
     }
 
@@ -77,19 +82,74 @@ public sealed class Tik4NetRouterTransport : IRouterTransport
         return rows.Select(r => new HotspotProfile(
             r.GetString("name"),
             r.GetStringOrNull("rate-limit"),
-            ProfileMarker.ReadTicketDuration(r.GetStringOrNull("comment")),
+            ReadTicketDuration(r),
             r.GetInt("shared-users", 1))).ToList();
     }
 
-    public async Task AddUserAsync(string name, string password, string profile, TimeSpan limit, CancellationToken cancellationToken)
-        => await Connected().ExecuteAsync("/ip/hotspot/user/add",
+    /// <summary>
+    /// La duración del ticket vive en <c>session-timeout</c>, que es el campo nativo del perfil en
+    /// RouterOS. Se conserva la lectura del marcador antiguo en <c>comment</c> para perfiles ya
+    /// creados, aunque RouterOS no admite ese campo al crear el perfil.
+    /// </summary>
+    private static TimeSpan? ReadTicketDuration(ITikRow row)
+    {
+        var sessionTimeout = row.GetStringOrNull("session-timeout");
+        if (!string.IsNullOrWhiteSpace(sessionTimeout)
+            && !string.Equals(sessionTimeout, "none", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var duration = RouterOsTime.Parse(sessionTimeout);
+                if (duration > TimeSpan.Zero)
+                    return duration;
+            }
+            catch (FormatException)
+            {
+                // Un valor raro no debe impedir listar los perfiles; se intenta el marcador antiguo.
+            }
+        }
+
+        return ProfileMarker.ReadTicketDuration(row.GetStringOrNull("comment"));
+    }
+
+    public async Task AddUserAsync(
+        string name,
+        string password,
+        string profile,
+        TimeSpan limit,
+        CancellationToken cancellationToken,
+        string? comment = null)
+    {
+        var parameters = new Dictionary<string, string>
+        {
+            ["name"] = name,
+            ["password"] = password,
+            ["profile"] = profile,
+            ["limit-uptime"] = RouterOsTime.ToRouterOs(limit)
+        };
+        if (!string.IsNullOrWhiteSpace(comment))
+            parameters["comment"] = comment;
+
+        await Connected().ExecuteAsync("/ip/hotspot/user/add", parameters, cancellationToken);
+    }
+
+    /// <summary>
+    /// Programa una única ejecución del scheduler. La fecha y hora se interpretan en el reloj
+    /// local del router, igual que las que muestra RouterOS.
+    /// </summary>
+    public async Task ScheduleUserExpiryAsync(string batchId, DateTimeOffset expiresAt, CancellationToken cancellationToken)
+    {
+        var local = expiresAt.DateTime;
+        await Connected().ExecuteAsync("/system/scheduler/add",
             new Dictionary<string, string>
             {
-                ["name"] = name,
-                ["password"] = password,
-                ["profile"] = profile,
-                ["limit-uptime"] = RouterOsTime.ToRouterOs(limit)
+                ["name"] = RouterOsExpiryScript.SchedulerName(batchId),
+                ["start-date"] = RouterOsExpiryScript.FormatDate(local),
+                ["start-time"] = RouterOsExpiryScript.FormatTime(local),
+                ["interval"] = "0s",
+                ["on-event"] = RouterOsExpiryScript.BuildDisableScript(batchId)
             }, cancellationToken);
+    }
 
     public async Task AddProfileAsync(string name, string rateLimit, TimeSpan ticketDuration, CancellationToken cancellationToken)
         => await Connected().ExecuteAsync("/ip/hotspot/user/profile/add",
@@ -98,12 +158,11 @@ public sealed class Tik4NetRouterTransport : IRouterTransport
                 ["name"] = name,
                 ["rate-limit"] = rateLimit,
                 ["shared-users"] = "1",
-                ["comment"] = ProfileMarker.Build(ticketDuration)
+                ["session-timeout"] = RouterOsTime.ToRouterOs(ticketDuration)
             }, cancellationToken);
 
     /// <summary>
     /// Actualiza velocidad y duración sin tocar el nombre: los tickets existentes lo referencian.
-    /// El comentario se reescribe con el marcador conservando las notas del administrador.
     /// </summary>
     public async Task UpdateProfileAsync(string name, string rateLimit, TimeSpan ticketDuration, CancellationToken cancellationToken)
     {
@@ -116,7 +175,7 @@ public sealed class Tik4NetRouterTransport : IRouterTransport
             {
                 ["numbers"] = row.GetString(".id"),
                 ["rate-limit"] = rateLimit,
-                ["comment"] = ProfileMarker.WithDuration(row.GetStringOrNull("comment"), ticketDuration)
+                ["session-timeout"] = RouterOsTime.ToRouterOs(ticketDuration)
             }, cancellationToken);
     }
 
@@ -163,7 +222,7 @@ public sealed class Tik4NetRouterTransport : IRouterTransport
     }
 
     private ITikSession Connected()
-        => _session ?? throw new InvalidOperationException("No hay conexión activa.");
+        => _session ?? throw new RouterConnectionException("No hay conexión activa con el router.");
 
     private async ValueTask DisposeSessionAsync()
     {

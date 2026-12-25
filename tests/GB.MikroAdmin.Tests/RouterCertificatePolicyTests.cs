@@ -72,6 +72,105 @@ public sealed class RouterCertificatePolicyTests
         Assert.False(RouterCertificatePolicy.HostnameMatches(certificate, "a.b.example.local"));
     }
 
+    [Fact]
+    public void Evaluate_reports_a_missing_certificate()
+    {
+        var evaluation = RouterCertificatePolicy.Evaluate("router.local", null, SslPolicyErrors.None);
+
+        Assert.False(evaluation.IsTrusted);
+        Assert.False(evaluation.HasCertificate);
+        Assert.Contains(evaluation.Issues, issue => issue.Contains("certificado", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void Evaluate_reports_the_reason_an_untrusted_certificate_is_rejected()
+    {
+        using var certificate = CreateCertificate("router.local", "router.local");
+
+        var evaluation = RouterCertificatePolicy.Evaluate("router.local", certificate, SslPolicyErrors.None);
+
+        Assert.False(evaluation.IsTrusted);
+        Assert.True(evaluation.HasCertificate);
+        Assert.True(evaluation.HostnameMatches);
+        Assert.False(evaluation.ChainTrusted);
+        Assert.NotEmpty(evaluation.ChainStatuses);
+        Assert.Contains(evaluation.ChainStatuses, status =>
+            status.Status is X509ChainStatusFlags.UntrustedRoot or X509ChainStatusFlags.PartialChain);
+        Assert.NotEmpty(evaluation.Issues);
+    }
+
+    [Fact]
+    public void Subject_alternative_names_are_extracted_from_the_certificate()
+    {
+        using var certificate = CreateCertificate("router.local", "router.local", "192.168.88.1");
+
+        var names = RouterCertificatePolicy.GetSubjectAlternativeNames(certificate);
+
+        Assert.Contains("router.local", names);
+        Assert.Contains("192.168.88.1", names);
+    }
+
+    [Fact]
+    public void Evaluate_accepts_a_self_signed_certificate_whose_sha256_fingerprint_is_trusted_explicitly()
+    {
+        using var certificate = CreateCertificate("router.local", "router.local");
+        var fingerprint = RouterCertificatePolicy.GetSha256Fingerprint(certificate);
+
+        // Se acepta aunque el nombre no coincida y la cadena no sea de confianza: la huella es
+        // la identidad que el usuario confió, y se permiten espacios, dos puntos y minúsculas.
+        var formatted = string.Join(":", Enumerable.Range(0, fingerprint.Length / 2)
+            .Select(index => fingerprint.Substring(index * 2, 2))).ToLowerInvariant();
+        var evaluation = RouterCertificatePolicy.Evaluate(
+            "192.168.88.1",
+            certificate,
+            SslPolicyErrors.RemoteCertificateNameMismatch,
+            trustedThumbprint: $" {formatted} ");
+
+        Assert.True(evaluation.IsTrusted);
+        Assert.True(evaluation.IsExplicitlyTrusted);
+        Assert.False(evaluation.HostnameMatches);
+        Assert.Empty(evaluation.Issues);
+        Assert.Equal(fingerprint, evaluation.CertificateSha256);
+        Assert.True(RouterCertificatePolicy.Validate(
+            "192.168.88.1", certificate, SslPolicyErrors.RemoteCertificateNameMismatch, fingerprint));
+    }
+
+    [Fact]
+    public void Evaluate_rejects_a_certificate_that_does_not_match_the_trusted_fingerprint()
+    {
+        using var certificate = CreateCertificate("router.local", "router.local");
+        using var otherCertificate = CreateCertificate("router.local", "router.local");
+        var otherFingerprint = RouterCertificatePolicy.GetSha256Fingerprint(otherCertificate);
+
+        var evaluation = RouterCertificatePolicy.Evaluate(
+            "router.local",
+            certificate,
+            SslPolicyErrors.None,
+            trustedThumbprint: otherFingerprint);
+
+        Assert.False(evaluation.IsTrusted);
+        Assert.False(evaluation.IsExplicitlyTrusted);
+        Assert.Contains(evaluation.Issues,
+            issue => issue.Contains("huella SHA-256", StringComparison.OrdinalIgnoreCase)
+                     && issue.Contains("no coincide", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void Evaluate_rejects_a_malformed_trusted_fingerprint()
+    {
+        using var certificate = CreateCertificate("router.local", "router.local");
+
+        var evaluation = RouterCertificatePolicy.Evaluate(
+            "router.local",
+            certificate,
+            SslPolicyErrors.None,
+            trustedThumbprint: "no-es-una-huella");
+
+        Assert.False(evaluation.IsTrusted);
+        Assert.False(evaluation.IsExplicitlyTrusted);
+        Assert.Contains(evaluation.Issues, issue => issue.Contains("formato SHA-256", StringComparison.Ordinal));
+    }
+
     private static X509Certificate2 CreateCertificate(string commonName, params string[] alternativeNames)
     {
         using var key = RSA.Create(2048);

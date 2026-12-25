@@ -77,15 +77,16 @@ public sealed class Tik4NetRouterTransportTests
         var session = new FakeSession();
         await using var transport = await ConnectAsync(session);
 
-        await transport.AddUserAsync("123456", "123456", "limitado", TimeSpan.FromDays(7), CancellationToken.None);
+        await transport.AddUserAsync("123456", string.Empty, "limitado", TimeSpan.FromDays(7), CancellationToken.None);
 
         var call = Assert.Single(session.Executions);
         Assert.Equal("/ip/hotspot/user/add", call.Command);
         Assert.Equal("1w", call.Parameters["limit-uptime"]);
+        Assert.Equal(string.Empty, call.Parameters["password"]);
     }
 
     [Fact]
-    public async Task AddProfile_writes_the_marker_into_the_comment()
+    public async Task AddProfile_stores_the_duration_in_session_timeout()
     {
         var session = new FakeSession();
         await using var transport = await ConnectAsync(session);
@@ -93,11 +94,14 @@ public sealed class Tik4NetRouterTransportTests
         await transport.AddProfileAsync("plan", "2M/2M", TimeSpan.FromHours(3), CancellationToken.None);
 
         var call = Assert.Single(session.Executions);
-        Assert.Equal("GBM:voucher-duration=3h", call.Parameters["comment"]);
+        Assert.Equal("/ip/hotspot/user/profile/add", call.Command);
+        Assert.Equal("3h", call.Parameters["session-timeout"]);
+        // RouterOS no admite el campo comment en /ip/hotspot/user/profile.
+        Assert.False(call.Parameters.ContainsKey("comment"));
     }
 
     [Fact]
-    public async Task UpdateProfile_resolves_the_id_and_preserves_the_comment_notes()
+    public async Task UpdateProfile_resolves_the_id_and_sets_session_timeout()
     {
         var session = new FakeSession
         {
@@ -105,7 +109,7 @@ public sealed class Tik4NetRouterTransportTests
             {
                 ["/ip/hotspot/user/profile/print"] =
                 [
-                    Row((".id", "*5"), ("name", "plan"), ("comment", "mostrador GBM:voucher-duration=1h promo"))
+                    Row((".id", "*5"), ("name", "plan"), ("session-timeout", "1h"))
                 ]
             }
         };
@@ -117,7 +121,8 @@ public sealed class Tik4NetRouterTransportTests
         Assert.Equal("/ip/hotspot/user/profile/set", call.Command);
         Assert.Equal("*5", call.Parameters["numbers"]);
         Assert.Equal("4M/4M", call.Parameters["rate-limit"]);
-        Assert.Equal("mostrador GBM:voucher-duration=2h promo", call.Parameters["comment"]);
+        Assert.Equal("2h", call.Parameters["session-timeout"]);
+        Assert.False(call.Parameters.ContainsKey("comment"));
     }
 
     [Fact]
@@ -221,7 +226,7 @@ public sealed class Tik4NetRouterTransportTests
     }
 
     [Fact]
-    public async Task Profiles_reads_the_ticket_duration_from_the_comment()
+    public async Task Profiles_reads_the_ticket_duration_from_session_timeout()
     {
         var session = new FakeSession
         {
@@ -230,7 +235,7 @@ public sealed class Tik4NetRouterTransportTests
                 ["/ip/hotspot/user/profile/print"] =
                 [
                     Row(("name", "limitado"), ("rate-limit", "2M/2M"), ("shared-users", "1"),
-                        ("comment", "GBM:voucher-duration=2h30m"))
+                        ("session-timeout", "2h30m"))
                 ]
             }
         };
@@ -240,6 +245,105 @@ public sealed class Tik4NetRouterTransportTests
 
         Assert.Equal(TimeSpan.FromMinutes(150), profile.TicketDuration);
         Assert.Equal(1, profile.SharedUsers);
+    }
+
+    [Fact]
+    public async Task Profiles_treats_none_session_timeout_as_no_duration()
+    {
+        var session = new FakeSession
+        {
+            Rows =
+            {
+                ["/ip/hotspot/user/profile/print"] =
+                [
+                    Row(("name", "default"), ("session-timeout", "none"))
+                ]
+            }
+        };
+
+        await using var transport = await ConnectAsync(session);
+        var profile = Assert.Single(await transport.ProfilesAsync(CancellationToken.None));
+
+        Assert.Null(profile.TicketDuration);
+    }
+
+    [Fact]
+    public async Task Profiles_falls_back_to_the_legacy_comment_marker()
+    {
+        var session = new FakeSession
+        {
+            Rows =
+            {
+                ["/ip/hotspot/user/profile/print"] =
+                [
+                    Row(("name", "antiguo"), ("comment", "GBM:voucher-duration=45m"))
+                ]
+            }
+        };
+
+        await using var transport = await ConnectAsync(session);
+        var profile = Assert.Single(await transport.ProfilesAsync(CancellationToken.None));
+
+        Assert.Equal(TimeSpan.FromMinutes(45), profile.TicketDuration);
+    }
+
+    [Fact]
+    public async Task AddUser_includes_the_expiry_marker_comment_when_provided()
+    {
+        var session = new FakeSession();
+        await using var transport = await ConnectAsync(session);
+
+        await transport.AddUserAsync(
+            "123456", string.Empty, "limitado", TimeSpan.FromMinutes(5), CancellationToken.None,
+            comment: "GBEXP:abc:1900000000");
+
+        var call = Assert.Single(session.Executions);
+        Assert.Equal("GBEXP:abc:1900000000", call.Parameters["comment"]);
+    }
+
+    [Fact]
+    public async Task ScheduleUserExpiry_creates_a_single_shot_scheduler_for_routeros_6()
+    {
+        var session = new FakeSession();
+        await using var transport = await ConnectAsync(session);
+        var deadline = new DateTimeOffset(2026, 12, 25, 13, 5, 9, TimeSpan.FromHours(-6));
+
+        await transport.ScheduleUserExpiryAsync("abc123", deadline, CancellationToken.None);
+
+        var call = Assert.Single(session.Executions);
+        Assert.Equal("/system/scheduler/add", call.Command);
+        Assert.Equal("gbexp-abc123", call.Parameters["name"]);
+        Assert.Equal("dec/25/2026", call.Parameters["start-date"]);
+        Assert.Equal("13:05:09", call.Parameters["start-time"]);
+        Assert.Equal("0s", call.Parameters["interval"]);
+        Assert.Contains("find where comment~\"GBEXP:abc123:\"", call.Parameters["on-event"]);
+        Assert.Contains("disabled=yes", call.Parameters["on-event"]);
+        Assert.Contains("/system scheduler remove", call.Parameters["on-event"]);
+    }
+
+    [Fact]
+    public async Task Users_reads_disabled_state_and_clock_expiry_from_the_comment()
+    {
+        var expiresAt = DateTimeOffset.FromUnixTimeSeconds(1_900_000_000);
+        var session = new FakeSession
+        {
+            Rows =
+            {
+                ["/ip/hotspot/user/print"] =
+                [
+                    Row(("name", "123456"), ("profile", "limitado"), ("limit-uptime", "1h"),
+                        ("uptime", "0s"), ("disabled", "true"),
+                        ("comment", TicketExpiryMarker.Format("abc123", expiresAt)))
+                ]
+            }
+        };
+
+        await using var transport = await ConnectAsync(session);
+        var user = Assert.Single(await transport.UsersAsync(CancellationToken.None));
+
+        Assert.True(user.IsDisabled);
+        Assert.Equal(expiresAt, user.ExpiresAt);
+        Assert.Equal(TicketState.Expired, user.State);
     }
 
     [Fact]
@@ -268,9 +372,11 @@ public sealed class Tik4NetRouterTransportTests
     {
         await using var transport = new Tik4NetRouterTransport(new FakeSessionFactory());
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
+        await Assert.ThrowsAsync<RouterConnectionException>(
             () => transport.UsersAsync(CancellationToken.None));
     }
+
+
 
     private static async Task<IRouterTransport> ConnectAsync(ITikSession session)
     {

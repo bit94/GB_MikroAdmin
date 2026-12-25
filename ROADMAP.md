@@ -40,14 +40,17 @@ Leyenda: `[x]` hecho · `[ ]` pendiente
 - [x] Cancelación y progreso real durante la creación de un lote largo
 - [x] Recordar la última cantidad, el último perfil, la red Wi-Fi y el precio usados
 - [x] Reintentar códigos duplicados y abortar el lote ante fallos sistémicos conservando lo creado
+- [x] Elegir modo de tiempo al crear el lote: tiempo corrido, guardar tiempo o fecha específica
+- [x] Vencimiento por reloj en RouterOS 6 con scheduler y marcador `GBEXP`
 
 ## Fase 3 — Administración diaria
 
 - [x] Separar `DashboardViewModel` en tres ViewModels
 - [x] Refresco automático del tiempo restante cada 30 s
 - [x] Indicador de router conectado y botón de desconexión
-- [x] Avisos con severidad
-- [x] Selección de fila y confirmación antes de borrados masivos o del histórico
+- [x] Aviso único en pantalla y registro de actividad en archivo
+- [x] Interfaz minimalista en todas las páginas
+- [x] Confirmación antes de borrados masivos o del histórico
 - [x] Crear, editar y eliminar perfiles (velocidad y duración del ticket)
 - [ ] Suspender o reactivar un ticket sin borrarlo
 - [ ] Extender el tiempo de un ticket existente
@@ -82,12 +85,29 @@ nombre (SAN/CN) no coincida con el host, y aplica esa comprobación al mismo soc
 las credenciales. Para IPs, el certificado debe incluir esa IP en su SAN.
 
 ```routeros
-# Ejemplo de alta manual equivalente a lo que hace la aplicación
-/ip hotspot user add name=123456 password=123456 profile=limitado limit-uptime=1h
+# Ejemplo de alta manual equivalente a lo que hace la aplicación:
+# el PIN es el usuario y la contraseña queda vacía; el cliente usa el PIN.
+/ip hotspot user add name=123456 password="" profile=limitado limit-uptime=1h
 ```
 
 Se recomienda además usar VPN (WireGuard/IPsec), firewall, y una cuenta con privilegios mínimos.
 Nunca exponer la API normal (`8728`) a Internet.
+
+### Portal cautivo y PIN
+
+Los tickets usan el PIN como usuario del hotspot y dejan la contraseña vacía, que es lo que espera
+la pestaña PIN del portal actual (MikroThemes). El portal ya admite el acceso con PIN y lo deja
+activado por defecto, así que no hay que reemplazar `login.html` ni tocar el perfil del hotspot.
+Si el portal muestra Usuario y Contraseña, usa el PIN como usuario y deja la contraseña vacía. Ver
+también la guía integrada, paso 4.6.
+
+### Modo de tiempo de los tickets
+
+Al crear un lote se elige **Tiempo corrido** (por defecto), **Guardar tiempo** o **Fecha
+específica**. RouterOS 6 no tiene vencimiento por fecha para usuarios de Hotspot: los dos modos
+con reloj usan el marcador `GBEXP:<lote>:<instante>` en el comentario del usuario y un scheduler de
+una sola ejecución que deshabilita el lote y se borra a sí mismo. La fecha del scheduler se escribe
+en el formato de RouterOS 6 (`mmm/dd/yyyy`) y se interpreta en el reloj local del router.
 
 ### Cómo correr el proyecto
 
@@ -99,7 +119,7 @@ dotnet test tests/GB.MikroAdmin.Tests/GB.MikroAdmin.Tests.csproj
 
 ### Duración de los tickets
 
-RouterOS no tiene un campo de "duración del ticket" en los perfiles de Hotspot, así que
-GB.MikroAdmin la guarda en el comentario del perfil con el marcador
-`GBM:voucher-duration=<duración>`. Si editas el comentario a mano, conserva ese marcador o el
-perfil dejará de tener duración y no se podrán crear lotes con él.
+La duración del ticket se guarda en el `session-timeout` del perfil de Hotspot, el campo nativo de
+RouterOS. Los perfiles sin `session-timeout` (o con `none`) no tienen duración y no permiten crear
+lotes hasta que se les asigne una. El marcador antiguo `GBM:voucher-duration=<duración>` en el
+comentario se conserva solo como respaldo de lectura.

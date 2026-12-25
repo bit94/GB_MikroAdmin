@@ -16,8 +16,11 @@ public partial class UsersPage : ContentPage
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+        _viewModel.ClearNotice();
         await _viewModel.RefreshAsync();
-        StartAutoRefresh();
+        // Si al refrescar se perdió la conexión ya se navegó al login; no reabrir el temporizador.
+        if (_viewModel.Connection.IsConnected)
+            StartAutoRefresh();
     }
 
     protected override void OnDisappearing()
@@ -40,7 +43,7 @@ public partial class UsersPage : ContentPage
         _timer.Tick += async (_, _) =>
         {
             if (_viewModel.IsIdle)
-                await _viewModel.RefreshAsync();
+                await _viewModel.RefreshSilentlyAsync();
         };
         _timer.Start();
     }

@@ -52,6 +52,8 @@ public static class MauiProgram
         builder.Services.AddSingleton<IHotspotProvisioningService, HotspotProvisioningService>();
         builder.Services.AddSingleton<ITicketHistoryStore>(_ => new TicketHistoryStore(FileSystem.AppDataDirectory));
         builder.Services.AddSingleton<IFileExporter, MauiFileExporter>();
+        builder.Services.AddSingleton<IDiagnosticLog, MauiDiagnosticLog>();
+        builder.Services.AddSingleton<IWifiSsidProvider, WifiSsidProvider>();
 
         // La vigilancia consulta el router mientras la sesión siga activa. Sin un servidor no hay
         // push real: el aviso nace en el dispositivo que tiene la conexión.

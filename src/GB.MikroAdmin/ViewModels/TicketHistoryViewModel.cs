@@ -17,7 +17,8 @@ public sealed class TicketHistoryViewModel : PageViewModel
     public TicketHistoryViewModel(
         ITicketHistoryStore history,
         IFileExporter exporter,
-        ConnectionState connection) : base(connection)
+        ConnectionState connection,
+        IDiagnosticLog log) : base(connection, log)
     {
         _history = history;
         _exporter = exporter;

@@ -640,7 +640,7 @@ public static class GuideContent
     private static GuideChapter Hotspot() => new(
         "4",
         "Hotspot y portal",
-        "El portal que pide el código del ticket, con bypass para los APs.",
+        "El portal que valida el PIN del ticket, con bypass para los APs.",
         [
             Step("4.1", "Crea el perfil del hotspot",
                 """
@@ -695,11 +695,14 @@ public static class GuideContent
                 prueba con 5 minutos de límite, conéctate a GB-Netlan, abre el portal e inicia
                 sesión. Debe navegar y, a los 5 minutos, quedar agotado.
 
-                Al terminar, borra el usuario para no dejar basura.
+                RouterOS guarda el PIN como usuario y deja la contraseña vacía. En el portal
+                escribe el PIN (111111) en la pestaña PIN; si te muestra Usuario y Contraseña, usa
+                el PIN como usuario y deja la contraseña vacía. Al terminar, borra el usuario para
+                no dejar basura.
                 """,
                 code:
                 """
-                /ip hotspot user add name=111111 password=111111 limit-uptime=5m comment="prueba"
+                /ip hotspot user add name=111111 password="" limit-uptime=5m comment="prueba"
                 /ip hotspot user print
                 /ip hotspot user remove [find name="111111"]
                 """,
@@ -707,8 +710,7 @@ public static class GuideContent
                 """
                 Red:      GB-Netlan
                 Portal:   http://10.10.0.1
-                Usuario:  111111
-                Clave:    111111
+                PIN:      111111
                 Duración: 5 minutos
                 """,
                 noteKind: GuideNoteKind.Tip,
@@ -727,14 +729,21 @@ public static class GuideContent
                 http://10.10.0.1
                 http://neverssl.com
                 """),
-            Step("4.6", "Entiende qué hace y qué no hace el portal",
+            Step("4.6", "Entiende cómo valida el portal el PIN",
                 """
-                El portal pide usuario y contraseña. La app crea usuarios cuyo nombre y contraseña
-                son el mismo código de seis dígitos. El precio y la duración se imprimen en el
-                ticket; el router no cobra ni valida pagos.
+                El portal actual ya admite el acceso con PIN y viene activado por defecto; no hay
+                que reemplazar hotspot/login.html ni tocar el perfil del hotspot. La app crea cada
+                ticket con el PIN como usuario y la contraseña vacía, que es lo que espera la
+                pestaña PIN al calcular CHAP.
 
-                El portal por defecto es suficiente para empezar. Si lo personalizas, conserva los
-                campos de usuario y contraseña y el formulario de login.
+                Si el portal te muestra los campos Usuario y Contraseña, usa el PIN como usuario y
+                deja la contraseña vacía. El precio y la duración se imprimen en el ticket; el
+                router no cobra ni valida pagos.
+                """,
+                example:
+                """
+                Portal con PIN:  PIN del ticket [______]  [Entrar]
+                Portal con dos campos:  Usuario 483920 · Contraseña (vacía)
                 """,
                 noteKind: GuideNoteKind.Tip,
                 note: "Consejo: el cobro y la entrega del ticket son tu responsabilidad; el router solo controla el acceso y el tiempo."),
@@ -1052,13 +1061,18 @@ public static class GuideContent
                 En Generar elige el perfil, la cantidad (1 a 100), la red Wi-Fi y el precio. La red
                 debe ser exactamente GB-Netlan para que el QR una el teléfono a esa Wi-Fi.
 
-                La app crea cada ticket con el código de seis dígitos como usuario y contraseña.
+                En «Tiempo del ticket» elige cómo cuenta el reloj: Tiempo corrido (por defecto)
+                empieza al generar el lote aunque el cliente no se conecte; Guardar tiempo solo
+                descuenta con la sesión activa; Fecha específica vence en el día y hora indicados.
+
+                La app crea cada ticket con el código de seis dígitos como único PIN de acceso.
                 El lote muestra el progreso y se puede cancelar si son muchos tickets.
                 """,
                 example:
                 """
                 Perfil:  1 día
                 Cantidad: 20
+                Tiempo:  Tiempo corrido
                 Red:     GB-Netlan
                 Precio:  20.00
                 """),
@@ -1078,16 +1092,16 @@ public static class GuideContent
             Step("6.7", "Prueba un ticket de punta a punta",
                 """
                 Toma un código del lote, conéctate a GB-Netlan desde otro teléfono y escanea el QR.
-                Inicia sesión con el código como usuario y contraseña. Debe navegar.
+                Inicia sesión con el código como PIN. Debe navegar.
 
-                En la app, Tickets debe mostrar ese código como En línea. Al desconectar el
-                teléfono pasará a Pausado, y el contador solo avanzará mientras esté conectado.
+                En la app, Tickets debe mostrar ese código como En línea. Con Tiempo corrido el
+                ticket vence por reloj desde que se generó el lote; con Guardar tiempo, al
+                desconectar el teléfono pasará a Pausado y el contador se detendrá hasta que vuelva
+                a conectarse.
                 """,
                 example:
                 """
-                Código: 483920
-                Usuario: 483920
-                Contraseña: 483920
+                PIN: 483920
                 """),
             Step("6.8", "Gestiona tickets agotados",
                 """
@@ -1125,20 +1139,21 @@ public static class GuideContent
     private static GuideChapter EndUser() => new(
         "7",
         "El cliente final",
-        "Del QR al portal, con el código del ticket y el tiempo pausándose al desconectar.",
+        "Del QR al portal, con el PIN del ticket y el modo de tiempo elegido al generarlo.",
         [
             Step("7.1", "Entrega el ticket",
                 """
                 Entrega la tarjeta impresa, una foto clara o el PDF. El cliente necesita ver el
                 código de seis dígitos y la red a la que debe conectarse.
 
-                Explícale dos cosas: el código es usuario y contraseña, y el tiempo solo corre
-                mientras está conectado.
+                Explícale dos cosas: el código es el PIN de acceso, y cómo cuenta su tiempo según
+                el modo elegido: tiempo corrido desde la generación, guardado mientras está
+                conectado o hasta una fecha y hora concretas.
                 """,
                 example:
                 """
                 Red: GB-Netlan
-                Código: 483920
+                PIN: 483920
                 Duración: 1 día
                 """),
             Step("7.2", "Conéctate a la red",
@@ -1160,30 +1175,30 @@ public static class GuideContent
                 """,
                 noteKind: GuideNoteKind.Warning,
                 note: "Aviso: si el teléfono tiene datos móviles activos, algunas apps no detectan el portal. Desactiva los datos un momento o abre el navegador a mano."),
-            Step("7.4", "Inicia sesión con el código",
+            Step("7.4", "Inicia sesión con el PIN",
                 """
-                En el portal escribe el código de seis dígitos en Usuario y la misma cosa en
-                Contraseña. Acepta las condiciones si el portal las muestra y pulsa el botón de
-                inicio de sesión.
+                En el portal escribe el PIN de seis dígitos y pulsa Entrar. Acepta las condiciones
+                si el portal las muestra.
 
-                Si el código empieza por cero, escribe los seis dígitos completos.
+                Si el portal te pide Usuario y Contraseña, usa el PIN como usuario y deja la
+                contraseña vacía. Si el código empieza por cero, escribe los seis dígitos completos.
                 """,
                 example:
                 """
-                Usuario:    483920
-                Contraseña: 483920
+                PIN: 483920
                 """),
             Step("7.5", "Verifica el tiempo y la pausa",
                 """
-                Navega un momento para confirmar que hay internet. El tiempo del ticket se descuenta
-                mientras la sesión está activa: si el cliente se desconecta, el contador se pausa y
-                puede volver más tarde con el mismo código.
+                Navega un momento para confirmar que hay internet. Con Guardar tiempo el contador
+                se descuenta mientras la sesión está activa y se pausa al desconectarse, así que el
+                cliente puede volver más tarde con el mismo código. Con Tiempo corrido o Fecha
+                específica el ticket vence aunque el cliente se desconecte.
 
-                Cuando el tiempo llegue a cero, el portal rechazará el código y la app lo mostrará
-                como Agotado.
+                Cuando se cumple el tiempo o la fecha límite, el router deshabilita el usuario, el
+                portal rechazará el código y la app lo mostrará como Agotado.
                 """,
                 noteKind: GuideNoteKind.Tip,
-                note: "Consejo: el tiempo es acumulado por sesión conectada; no es tiempo de reloj. Un ticket de 1 hora puede usarse en varias visitas hasta completar 60 minutos."),
+                note: "Consejo: el modo se elige al crear el lote. Guardar tiempo acumula solo minutos conectados; Tiempo corrido y Fecha específica usan el reloj."),
             Step("7.6", "Un ticket, un dispositivo",
                 """
                 El perfil usa shared-users=1 y el servidor limita una dirección por MAC. Si el
@@ -1208,7 +1223,8 @@ public static class GuideContent
             Step("7.8", "Problemas típicos del cliente",
                 """
                 • No aparece el portal: abre http://10.10.0.1, desactiva VPN y datos móviles.
-                • El código no funciona: revisa los seis dígitos, que no esté agotado y que no se
+                • El portal pide usuario y contraseña: usa el PIN como usuario y deja la contraseña vacía.
+                • El PIN no funciona: revisa los seis dígitos, que no esté agotado y que no se
                   esté usando en otro equipo.
                 • Se conecta pero no navega: vuelve a iniciar sesión en el portal; la sesión pudo
                   expirar.
@@ -1250,7 +1266,7 @@ public static class GuideContent
                 """),
             Step("8.3", "Checklist del hotspot",
                 """
-                • El portal aparece al conectarse a GB-Netlan.
+                • El portal aparece al conectarse a GB-Netlan y acepta el PIN del ticket.
                 • Un usuario de prueba navega y se agota al cumplir su tiempo.
                 • Los APs están en bypass y se pueden administrar sin ticket.
                 • Un cliente no puede abrir WinBox, SSH ni la API del router.
@@ -1267,7 +1283,7 @@ public static class GuideContent
                 """
                 • Conecta en modo real por router.tudominio.com:8729 con TLS.
                 • Crea un perfil y genera un lote pequeño.
-                • El QR une a GB-Netlan y el código inicia sesión.
+                • El QR une a GB-Netlan y el PIN inicia sesión.
                 • Tickets muestra En línea, Pausado y Agotado correctamente.
                 • La notificación de agotado aparece y abre Tickets.
                 """,
@@ -1521,9 +1537,9 @@ public static class GuideContent
                 • Bridge: puerto lógico que agrupa interfaces; aquí separa administración y clientes.
                 • DHCP: entrega direcciones IP automáticamente.
                 • NAT: traduce las IP privadas a la IP de la WAN.
-                • Hotspot: portal que exige un usuario antes de dar internet.
+                • Hotspot: portal que exige un PIN válido antes de dar internet.
                 • Perfil: velocidad y duración que hereda un ticket.
-                • Ticket: usuario y contraseña de seis dígitos, con tiempo limitado.
+                • Ticket: PIN de seis dígitos, con tiempo limitado.
                 • Uptime: tiempo acumulado con la sesión conectada.
                 • CGNAT: IP pública compartida; impide recibir conexiones desde fuera.
                 • SAN: nombres que cubre un certificado TLS.
@@ -1539,7 +1555,7 @@ public static class GuideContent
                 4) Hotspot en br-client con pool 10.10.0.100-200 y bypass para los APs.
                 5) Certificado DNS-01, api-ssl 8729 y usuario mikroadmin.
                 6) App conectada por router.tudominio.com; perfiles y tickets.
-                7) Cliente escanea QR, entra a GB-Netlan e inicia sesión con su código.
+                7) Cliente escanea QR, entra a GB-Netlan e inicia sesión con su PIN.
 
                 Guarda los respaldos y la fecha de vencimiento del certificado. Esa fecha es la
                 única que puede tumbar la app sin que nadie toque nada.

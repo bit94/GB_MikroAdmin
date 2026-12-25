@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Windows.Input;
 using GB.MikroAdmin.Core.Models;
 using GB.MikroAdmin.Core.Services;
+using GB.MikroAdmin.Services;
 
 namespace GB.MikroAdmin.ViewModels;
 
@@ -18,13 +19,15 @@ public sealed class ProfilesViewModel : PageViewModel
     private HotspotProfile? _editingProfile;
     private bool _isFormVisible;
 
-    public ProfilesViewModel(IRouterService router, ConnectionState connection) : base(connection)
+    public ProfilesViewModel(IRouterService router, ConnectionState connection, IDiagnosticLog log)
+        : base(connection, log)
     {
         _router = router;
         RefreshCommand = new AsyncCommand(RefreshAsync);
         SaveProfileCommand = new AsyncCommand(SaveProfileAsync);
         NewProfileCommand = new AsyncCommand(() =>
         {
+            ClearNotice();
             ResetForm();
             IsFormVisible = true;
             return Task.CompletedTask;
@@ -33,6 +36,7 @@ public sealed class ProfilesViewModel : PageViewModel
         DeleteProfileCommand = new AsyncCommand<HotspotProfile>(DeleteProfileAsync);
         CancelEditCommand = new AsyncCommand(() =>
         {
+            ClearNotice();
             ResetForm();
             IsFormVisible = false;
             return Task.CompletedTask;
@@ -63,11 +67,8 @@ public sealed class ProfilesViewModel : PageViewModel
 
     public Task RefreshAsync() => RunAsync(async () =>
     {
-        if (!Connection.IsConnected)
-        {
-            Warn("No hay conexión activa con el router.");
+        if (!await EnsureConnectedAsync())
             return;
-        }
 
         await LoadProfilesAsync();
     });
@@ -105,6 +106,7 @@ public sealed class ProfilesViewModel : PageViewModel
         if (profile is null)
             return Task.CompletedTask;
 
+        ClearNotice();
         _editingProfile = profile;
         NewProfileName = profile.Name;
         RateLimit = profile.RateLimit ?? string.Empty;

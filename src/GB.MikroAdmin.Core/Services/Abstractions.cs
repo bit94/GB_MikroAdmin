@@ -8,7 +8,19 @@ namespace GB.MikroAdmin.Core.Services;
 /// </summary>
 public interface IRouterUserWriter
 {
-    Task AddUserAsync(string name, string password, string profile, TimeSpan limit, CancellationToken cancellationToken = default);
+    Task AddUserAsync(
+        string name,
+        string password,
+        string profile,
+        TimeSpan limit,
+        CancellationToken cancellationToken = default,
+        string? comment = null);
+
+    /// <summary>
+    /// Programa en el router la desactivación de los usuarios del lote en la fecha indicada.
+    /// Solo se usa en los modos que vencen por reloj; en «Guardar tiempo» no se llama.
+    /// </summary>
+    Task ScheduleUserExpiryAsync(string batchId, DateTimeOffset expiresAt, CancellationToken cancellationToken = default);
 }
 
 public interface IRouterSettingsStore
@@ -24,7 +36,8 @@ public interface IRouterTransport : IAsyncDisposable
     Task<IReadOnlyList<RouterInterface>> InterfacesAsync(CancellationToken cancellationToken);
     Task<IReadOnlyList<HotspotUser>> UsersAsync(CancellationToken cancellationToken);
     Task<IReadOnlyList<HotspotProfile>> ProfilesAsync(CancellationToken cancellationToken);
-    Task AddUserAsync(string name, string password, string profile, TimeSpan limit, CancellationToken cancellationToken);
+    Task AddUserAsync(string name, string password, string profile, TimeSpan limit, CancellationToken cancellationToken, string? comment = null);
+    Task ScheduleUserExpiryAsync(string batchId, DateTimeOffset expiresAt, CancellationToken cancellationToken);
     Task AddProfileAsync(string name, string rateLimit, TimeSpan ticketDuration, CancellationToken cancellationToken);
     Task UpdateProfileAsync(string name, string rateLimit, TimeSpan ticketDuration, CancellationToken cancellationToken);
     Task<int> RemoveProfileAsync(string name, CancellationToken cancellationToken);

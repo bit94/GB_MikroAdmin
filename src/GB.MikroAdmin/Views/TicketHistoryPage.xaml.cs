@@ -15,6 +15,9 @@ public partial class TicketHistoryPage : ContentPage
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+        if (!await _viewModel.EnsureConnectedAsync())
+            return;
+        _viewModel.ClearNotice();
         await _viewModel.RefreshAsync();
     }
 }

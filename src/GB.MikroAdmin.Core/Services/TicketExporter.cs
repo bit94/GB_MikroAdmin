@@ -23,13 +23,11 @@ public static class TicketExporter
         ArgumentNullException.ThrowIfNull(batch);
 
         var sb = new StringBuilder();
-        sb.AppendLine("Codigo;Usuario;Contrasena;Perfil;Duracion;DuracionTexto;Creado");
+        sb.AppendLine("PIN;Perfil;Duracion;DuracionTexto;Creado");
 
         foreach (var ticket in batch.Tickets)
         {
             sb.Append(Escape(ticket.Name)).Append(';')
-              .Append(Escape(ticket.Password)).Append(';')
-              .Append(Escape(ticket.Password)).Append(';')
               .Append(Escape(batch.Profile)).Append(';')
               .Append(Escape(batch.Duration.ToString(@"d\.hh\:mm\:ss"))).Append(';')
               .Append(Escape(batch.DurationText)).Append(';')
@@ -95,9 +93,9 @@ public sealed record TicketBatchExport(
     /// <summary>
     /// Qué se codifica en el QR de un ticket. Con red Wi-Fi, el payload de red abierta
     /// <c>WIFI:T:nopass;S:…;;</c>, que los móviles interpretan como «conectarse a esta red»;
-    /// el código del ticket se teclea después en el portal del hotspot. Sin red, la URL de
-    /// estado con el código incrustado si se configuró; en su defecto, el propio código, que
-    /// al ser a la vez usuario y contraseña basta para entrar.
+    /// el PIN del ticket se teclea después en el portal del hotspot. Sin red, la URL de
+    /// estado con el PIN incrustado si se configuró; en su defecto, el propio PIN, que basta
+    /// para entrar en el portal.
     /// </summary>
     public string QrPayloadFor(CreatedHotspotUser ticket)
     {

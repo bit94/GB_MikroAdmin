@@ -15,6 +15,9 @@ public sealed class Tik4NetSessionFactory : ITikSessionFactory
 {
     public async Task<ITikSession> OpenAsync(RouterSettings settings, CancellationToken cancellationToken)
     {
+        RouterCertificateEvaluation? certificateEvaluation = null;
+        var callbackInvoked = false;
+
         var setup = new TikConnectionSetup(
             TikRouterAddress.FromHost(settings.Host),
             settings.UserName,
@@ -26,7 +29,15 @@ public sealed class Tik4NetSessionFactory : ITikSessionFactory
             // control del mismo socket que envía las credenciales y exige nombre, cadena y
             // revocación en línea; reemplaza al handshake de comprobación separado.
             CertificateValidationCallback = (_, certificate, _, errors) =>
-                RouterCertificatePolicy.Validate(settings.Host, certificate, errors)
+            {
+                callbackInvoked = true;
+                certificateEvaluation = RouterCertificatePolicy.Evaluate(
+                    settings.Host,
+                    certificate,
+                    errors,
+                    trustedThumbprint: settings.TrustedCertificateThumbprint);
+                return certificateEvaluation.IsTrusted;
+            }
         };
 
         ITikConnection connection;
@@ -36,14 +47,87 @@ public sealed class Tik4NetSessionFactory : ITikSessionFactory
         }
         catch (Exception exception) when (exception is AuthenticationException or TikConnectionSSLErrorException)
         {
-            // tik4net reduce el rechazo a «API-SSL error»; el detalle de la política se pierde.
+            var detail = BuildTlsFailureMessage(settings, callbackInvoked, certificateEvaluation, exception);
+            throw new AuthenticationException(detail, exception);
+        }
+        catch (TikConnectionLoginException exception)
+        {
             throw new AuthenticationException(
-                $"No se pudo validar la conexión TLS con «{settings.Host}:{settings.Port}». " +
-                "Comprueba que api-ssl use un certificado de confianza, vigente y con el nombre del host en su SAN.",
-                exception);
+                $"El router rechazó el usuario o la contraseña de «{settings.Host}:{settings.Port}».", exception);
+        }
+        catch (Exception exception) when (IsConnectionException(exception))
+        {
+            throw new IOException(
+                $"No se pudo conectar con «{settings.Host}:{settings.Port}»: {DescribeConnectionFailure(exception)}", exception);
         }
 
         return new Tik4NetSession(connection);
+    }
+
+    private static string BuildTlsFailureMessage(
+        RouterSettings settings,
+        bool callbackInvoked,
+        RouterCertificateEvaluation? evaluation,
+        Exception exception)
+    {
+        var target = $"{settings.Host}:{settings.Port}";
+        if (!callbackInvoked || evaluation is null || !evaluation.HasCertificate)
+        {
+            var raw = FindInner<AuthenticationException>(exception)?.Message ?? exception.Message;
+            return $"No se pudo establecer TLS con «{target}»: el router rechazó el handshake sin presentar un certificado ({raw}). " +
+                   "En RouterOS suele ocurrir cuando api-ssl no tiene certificado asignado y solo ofrece cifrados " +
+                   "anonymous Diffie-Hellman que .NET no acepta. Asigna un certificado a api-ssl o pulsa " +
+                   "«Probar conexión TLS» en esta pantalla para ver el diagnóstico completo.";
+        }
+
+        var issues = evaluation.Issues.Count > 0
+            ? string.Join(" ", evaluation.Issues)
+            : "El certificado no cumple la política de confianza.";
+        return $"No se pudo validar el certificado TLS de «{target}»: {issues} " +
+               "Pulsa «Probar conexión TLS» en esta pantalla para ver el detalle.";
+    }
+
+    private static bool IsConnectionException(Exception exception)
+        => exception is SocketException
+            or IOException
+            or TikConnectionException
+            or TikConnectionNotOpenException
+            or TikConnectionReceiveTimeoutException
+            or TikConnectionResponseIncompleteException
+            or TikCommandFatalException
+            or ObjectDisposedException;
+
+    private static string DescribeConnectionFailure(Exception exception)
+    {
+        if (FindInner<SocketException>(exception) is { } socket)
+        {
+            return socket.SocketErrorCode switch
+            {
+                SocketError.ConnectionRefused => "el puerto está cerrado o api-ssl no está habilitado.",
+                SocketError.TimedOut => "tiempo de espera agotado (host inaccesible o firewall).",
+                SocketError.HostUnreachable or SocketError.NetworkUnreachable =>
+                    "no se puede llegar al host; revisa la IP, la red o el firewall.",
+                SocketError.HostNotFound => "no se pudo resolver el nombre del host.",
+                SocketError.ConnectionReset => "el router cerró la conexión.",
+                _ => $"{socket.SocketErrorCode}: {socket.Message}",
+            };
+        }
+
+        if (FindInner<IOException>(exception) is { } io)
+            return io.Message;
+
+        return exception.Message;
+    }
+
+    private static T? FindInner<T>(Exception exception) where T : Exception
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is T match)
+                return match;
+        }
+
+        return null;
     }
 
     private sealed class Tik4NetSession(ITikConnection connection) : ITikSession
@@ -60,10 +144,20 @@ public sealed class Tik4NetSessionFactory : ITikSessionFactory
                 // tik4net expone una API mayormente síncrona; se aparta del hilo de UI para no bloquearlo.
                 return await Task.Run<IReadOnlyList<ITikRow>>(() =>
                 {
-                    var rows = new List<ITikRow>();
-                    foreach (var item in connection.CreateCommandAndParameters(command).ExecuteList())
-                        rows.Add(new Tik4NetRow(item));
-                    return rows;
+                    try
+                    {
+                        var rows = new List<ITikRow>();
+                        foreach (var item in connection.CreateCommandAndParameters(command).ExecuteList())
+                            rows.Add(new Tik4NetRow(item));
+                        return rows;
+                    }
+                    catch (Exception exception) when (IsConnectionFailure(exception))
+                    {
+                        // "Connection has not been opened.." y similares significan que la sesión
+                        // ya no sirve (cambio de red, router reiniciado): se traducen para que la
+                        // UI vuelva al login en vez de mostrar el mensaje de tik4net.
+                        throw new RouterConnectionException("Se perdió la conexión con el router.", exception);
+                    }
                 }, cancellationToken);
             }
             finally
@@ -102,9 +196,11 @@ public sealed class Tik4NetSessionFactory : ITikSessionFactory
                     }
                     catch (TikCommandTrapException exception)
                     {
-                        var detail = string.IsNullOrWhiteSpace(exception.CodeDescription)
-                            ? exception.Message
-                            : exception.CodeDescription;
+                        // En tik4net el motivo real del rechazo está en Message; CodeDescription es la
+                        // categoría y en RouterOS 6 suele ser el genérico "category not provided".
+                        var detail = exception.Message?.Trim();
+                        if (string.IsNullOrWhiteSpace(detail))
+                            detail = exception.CodeDescription?.Trim();
                         throw new RouterWriteException(
                             RouterWriteFailureKind.Router,
                             string.IsNullOrWhiteSpace(detail)

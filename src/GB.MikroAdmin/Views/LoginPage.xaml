@@ -7,45 +7,76 @@
              Title="Conectar MikroTik">
   <ScrollView>
     <VerticalStackLayout Padding="20" Spacing="10">
-      <Label Text="Mikro Admin" FontSize="28" FontAttributes="Bold" />
-      <Label Text="API segura de RouterOS" Style="{StaticResource Caption}" />
+      <Label Text="Mikro Admin" FontSize="26" FontAttributes="Bold" />
 
-      <Label Text="Simulación" Style="{StaticResource SectionTitle}" />
-      <HorizontalStackLayout Spacing="8">
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
         <Switch IsToggled="{Binding Simulated}" />
-        <Label Text="Modo simulado (sin router)" VerticalOptions="Center" />
-      </HorizontalStackLayout>
-      <Label Text="En simulado se crea un router en memoria: puedes probar altas, bajas y perfiles sin tocar ningún equipo."
-             Style="{StaticResource Caption}" />
+        <Label Grid.Column="1" Text="Modo simulado" VerticalOptions="Center" />
+      </Grid>
 
-      <Label Text="Conexión" Style="{StaticResource SectionTitle}" />
+      <Label Text="Conexión" Style="{StaticResource SectionTitle}" Margin="0,6,0,0" />
       <Entry Placeholder="IP o DNS, ej. 192.168.88.1" Text="{Binding Host}" />
       <Entry Placeholder="Puerto API-SSL (8729)" Keyboard="Numeric" Text="{Binding Port}" />
 
       <!-- En simulado no hay credenciales que valgan, así que se ocultan para no confundir. -->
       <VerticalStackLayout Spacing="10" IsVisible="{Binding RequiresCredentials}">
         <Entry Placeholder="Usuario" Text="{Binding UserName}" />
-        <Entry Placeholder="Contraseña" IsPassword="True" Text="{Binding Password}" />
-        <HorizontalStackLayout Spacing="8">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <Entry Placeholder="Contraseña" IsPassword="{Binding IsPasswordHidden}" Text="{Binding Password}" />
+          <Button Grid.Column="1"
+                  Text="{Binding PasswordToggleText}"
+                  Command="{Binding TogglePasswordCommand}"
+                  Style="{StaticResource SecondaryButton}"
+                  Padding="12,6"
+                  MinimumWidthRequest="84" />
+        </Grid>
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
           <Switch IsToggled="{Binding UseTls}" />
-          <Label Text="Usar TLS / API-SSL" VerticalOptions="Center" />
-        </HorizontalStackLayout>
+          <Label Grid.Column="1" Text="Usar TLS / API-SSL" VerticalOptions="Center" />
+        </Grid>
+        <Entry Placeholder="Huella SHA-256 del certificado (opcional)"
+               Text="{Binding TrustedThumbprint}"
+               IsSpellCheckEnabled="False"
+               IsTextPredictionEnabled="False" />
+        <Button Text="Olvidar certificado confiado"
+                Command="{Binding ForgetCertificateCommand}"
+                IsVisible="{Binding HasTrustedCertificate}"
+                Style="{StaticResource SecondaryButton}"
+                Padding="12,6" />
       </VerticalStackLayout>
 
       <Button Text="Conectar" Command="{Binding ConnectCommand}" IsEnabled="{Binding IsConnecting, Converter={StaticResource Invert}}" />
-      <Label Text="{Binding Message}" TextColor="{StaticResource StateExpired}" />
-      <Label Text="Las credenciales se guardan solo en SecureStorage. El modo real exige api-ssl en el router, un certificado de confianza en el puerto 8729, y rechaza certificados autofirmados, vencidos o con un SAN que no coincida con el host."
-             Style="{StaticResource Caption}" />
+      <Label Text="{Binding Message}" IsVisible="{Binding HasMessage}"
+             TextColor="{StaticResource StateExpired}" FontSize="13" LineBreakMode="WordWrap" />
 
-      <Border Style="{StaticResource Card}" BackgroundColor="{StaticResource SurfaceAlt}" Margin="0,6,0,0">
+      <Label Text="Diagnóstico TLS" Style="{StaticResource SectionTitle}" />
+      <Button Text="Probar conexión TLS"
+              Command="{Binding DiagnoseCommand}"
+              IsEnabled="{Binding IsDiagnosing, Converter={StaticResource Invert}}" />
+      <Border Style="{StaticResource Card}" IsVisible="{Binding HasDiagnosticReport}">
         <VerticalStackLayout Spacing="8">
-          <Label Text="¿Vas a configurar todo desde cero?" Style="{StaticResource CardTitle}" />
-          <Label Text="Sigue la guía de instalación: Starlink, MikroTik, access points, hotspot, certificado, tickets y cliente final."
-                 Style="{StaticResource Caption}" />
-          <Button Text="Abrir guía de instalación" Style="{StaticResource SecondaryButton}"
-                  Command="{Binding OpenGuideCommand}" />
+          <Label Text="{Binding DiagnosticReport}" FontSize="12" LineBreakMode="WordWrap" />
+          <Label Text="{Binding DiagnosticLogPath}" Style="{StaticResource Caption}" />
+          <Button Text="Confiar en este certificado"
+                  Command="{Binding TrustDiagnosedCertificateCommand}"
+                  IsVisible="{Binding CanTrustDiagnosedCertificate}"
+                  IsEnabled="{Binding IsDiagnosing, Converter={StaticResource Invert}}"
+                  Style="{StaticResource SecondaryButton}" Padding="12,6" />
+          <HorizontalStackLayout Spacing="8">
+            <Button Text="Copiar informe" Command="{Binding CopyDiagnosticCommand}"
+                    IsEnabled="{Binding IsDiagnosing, Converter={StaticResource Invert}}"
+                    Style="{StaticResource SecondaryButton}" Padding="12,6" />
+            <Button Text="Compartir" Command="{Binding ShareDiagnosticCommand}"
+                    IsEnabled="{Binding IsDiagnosing, Converter={StaticResource Invert}}"
+                    Style="{StaticResource SecondaryButton}" Padding="12,6" />
+          </HorizontalStackLayout>
         </VerticalStackLayout>
       </Border>
+
+      <Button Text="Abrir guía de instalación"
+              Style="{StaticResource GhostButton}"
+              Command="{Binding OpenGuideCommand}"
+              Margin="0,6,0,0" />
     </VerticalStackLayout>
   </ScrollView>
 </ContentPage>

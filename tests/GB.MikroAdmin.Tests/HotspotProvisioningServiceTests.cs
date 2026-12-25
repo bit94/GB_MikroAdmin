@@ -20,7 +20,7 @@ public sealed class HotspotProvisioningServiceTests
     }
 
     [Fact]
-    public async Task CreateBatch_uses_the_code_as_both_user_and_password()
+    public async Task CreateBatch_uses_the_pin_as_user_and_leaves_the_password_empty()
     {
         var router = new RecordingWriter();
         var service = new HotspotProvisioningService(router, new SequentialCodes(555_555));
@@ -28,8 +28,11 @@ public sealed class HotspotProvisioningServiceTests
         var created = await service.CreateBatchAsync(1, "limitado", TimeSpan.FromHours(1));
 
         var ticket = Assert.Single(created);
-        Assert.Equal(ticket.Name, ticket.Password);
         Assert.Equal("555555", ticket.Name);
+        Assert.Equal(string.Empty, ticket.Password);
+        var write = Assert.Single(router.Writes);
+        Assert.Equal("555555", write.Name);
+        Assert.Equal(string.Empty, write.Password);
     }
 
     [Theory]
@@ -223,6 +226,76 @@ public sealed class HotspotProvisioningServiceTests
         Assert.Equal(2, router.Writes.Count);
     }
 
+    [Fact]
+    public async Task CreateBatch_running_time_marks_users_and_schedules_their_expiry()
+    {
+        var router = new RecordingWriter();
+        var service = new HotspotProvisioningService(router, new SequentialCodes(700_000));
+        var before = DateTimeOffset.Now;
+
+        await service.CreateBatchAsync(2, "limitado", TimeSpan.FromMinutes(5));
+
+        var schedule = Assert.Single(router.Schedules);
+        Assert.InRange(schedule.ExpiresAt, before.AddMinutes(5).AddSeconds(-2), DateTimeOffset.Now.AddMinutes(5));
+        Assert.Equal(2, router.Writes.Count);
+        Assert.All(router.Writes, write =>
+        {
+            Assert.NotNull(write.Comment);
+            Assert.True(TicketExpiryMarker.TryParse(write.Comment, out var batchId, out var expiresAt));
+            Assert.Equal(schedule.BatchId, batchId);
+            Assert.Equal(schedule.ExpiresAt, expiresAt);
+        });
+    }
+
+    [Fact]
+    public async Task CreateBatch_saved_time_leaves_users_without_a_clock_expiry()
+    {
+        var router = new RecordingWriter();
+        var service = new HotspotProvisioningService(router, new SequentialCodes(710_000));
+
+        await service.CreateBatchAsync(
+            2, "limitado", TimeSpan.FromHours(1), expiryMode: TicketExpiryMode.SavedTime);
+
+        Assert.Empty(router.Schedules);
+        Assert.All(router.Writes, write => Assert.Null(write.Comment));
+    }
+
+    [Fact]
+    public async Task CreateBatch_specific_date_schedules_the_requested_deadline()
+    {
+        var router = new RecordingWriter();
+        var service = new HotspotProvisioningService(router, new SequentialCodes(720_000));
+        var deadline = new DateTimeOffset(2030, 1, 2, 3, 4, 5, TimeSpan.FromHours(-6));
+
+        await service.CreateBatchAsync(
+            1, "limitado", TimeSpan.FromHours(1),
+            expiryMode: TicketExpiryMode.SpecificDate, expiresAt: deadline);
+
+        var schedule = Assert.Single(router.Schedules);
+        Assert.Equal(deadline, schedule.ExpiresAt);
+        var write = Assert.Single(router.Writes);
+        Assert.True(TicketExpiryMarker.TryParse(write.Comment, out var batchId, out var expiresAt));
+        Assert.Equal(schedule.BatchId, batchId);
+        Assert.Equal(deadline, expiresAt);
+    }
+
+    [Fact]
+    public async Task CreateBatch_specific_date_requires_a_future_deadline()
+    {
+        var router = new RecordingWriter();
+        var service = new HotspotProvisioningService(router, new SequentialCodes(730_000));
+
+        await Assert.ThrowsAsync<ArgumentException>(() => service.CreateBatchAsync(
+            1, "limitado", TimeSpan.FromHours(1),
+            expiryMode: TicketExpiryMode.SpecificDate, expiresAt: null));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.CreateBatchAsync(
+            1, "limitado", TimeSpan.FromHours(1),
+            expiryMode: TicketExpiryMode.SpecificDate, expiresAt: DateTimeOffset.Now.AddMinutes(-1)));
+
+        Assert.Empty(router.Schedules);
+        Assert.Empty(router.Writes);
+    }
+
     private sealed class CollectingProgress(List<BatchProgress> reports) : IProgress<BatchProgress>
     {
         public void Report(BatchProgress value) => reports.Add(value);
@@ -239,17 +312,31 @@ public sealed class HotspotProvisioningServiceTests
 
     private sealed class RecordingWriter : IRouterUserWriter
     {
-        public List<(string Name, string Password, string Profile, TimeSpan Limit)> Writes { get; } = [];
+        public List<(string Name, string Password, string Profile, TimeSpan Limit, string? Comment)> Writes { get; } = [];
+
+        public List<(string BatchId, DateTimeOffset ExpiresAt)> Schedules { get; } = [];
 
         /// <summary>A partir de este número de intento, el router rechaza las altas.</summary>
         public int? RejectFrom { get; init; }
 
-        public Task AddUserAsync(string name, string password, string profile, TimeSpan limit, CancellationToken cancellationToken = default)
+        public Task AddUserAsync(
+            string name,
+            string password,
+            string profile,
+            TimeSpan limit,
+            CancellationToken cancellationToken = default,
+            string? comment = null)
         {
             if (RejectFrom is { } threshold && Writes.Count + 1 >= threshold)
                 throw new InvalidOperationException("El router rechazó el usuario.");
 
-            Writes.Add((name, password, profile, limit));
+            Writes.Add((name, password, profile, limit, comment));
+            return Task.CompletedTask;
+        }
+
+        public Task ScheduleUserExpiryAsync(string batchId, DateTimeOffset expiresAt, CancellationToken cancellationToken = default)
+        {
+            Schedules.Add((batchId, expiresAt));
             return Task.CompletedTask;
         }
     }
@@ -258,7 +345,13 @@ public sealed class HotspotProvisioningServiceTests
     {
         public int Attempts { get; private set; }
 
-        public Task AddUserAsync(string name, string password, string profile, TimeSpan limit, CancellationToken cancellationToken = default)
+        public Task AddUserAsync(
+            string name,
+            string password,
+            string profile,
+            TimeSpan limit,
+            CancellationToken cancellationToken = default,
+            string? comment = null)
         {
             Attempts++;
             if (name == failCode)
@@ -267,6 +360,9 @@ public sealed class HotspotProvisioningServiceTests
 
             return Task.CompletedTask;
         }
+
+        public Task ScheduleUserExpiryAsync(string batchId, DateTimeOffset expiresAt, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
     }
 
     private sealed class DuplicateOnceWriter(string duplicate) : IRouterUserWriter
@@ -275,7 +371,13 @@ public sealed class HotspotProvisioningServiceTests
 
         public int Attempts { get; private set; }
 
-        public Task AddUserAsync(string name, string password, string profile, TimeSpan limit, CancellationToken cancellationToken = default)
+        public Task AddUserAsync(
+            string name,
+            string password,
+            string profile,
+            TimeSpan limit,
+            CancellationToken cancellationToken = default,
+            string? comment = null)
         {
             Attempts++;
             if (!_rejected && name == duplicate)
@@ -287,18 +389,30 @@ public sealed class HotspotProvisioningServiceTests
 
             return Task.CompletedTask;
         }
+
+        public Task ScheduleUserExpiryAsync(string batchId, DateTimeOffset expiresAt, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
     }
 
     private sealed class DuplicateWriter : IRouterUserWriter
     {
         public int Attempts { get; private set; }
 
-        public Task AddUserAsync(string name, string password, string profile, TimeSpan limit, CancellationToken cancellationToken = default)
+        public Task AddUserAsync(
+            string name,
+            string password,
+            string profile,
+            TimeSpan limit,
+            CancellationToken cancellationToken = default,
+            string? comment = null)
         {
             Attempts++;
             throw new RouterWriteException(
                 RouterWriteFailureKind.Duplicate, "El código ya existe en el router.");
         }
+
+        public Task ScheduleUserExpiryAsync(string batchId, DateTimeOffset expiresAt, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
     }
 
     /// <summary>Genera códigos consecutivos para poder predecir el resultado en las pruebas.</summary>

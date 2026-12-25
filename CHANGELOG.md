@@ -4,6 +4,87 @@ Las fechas siguen el formato `AAAA-MM-DD`. Los cambios se agrupan por fase de tr
 
 ## [Sin publicar]
 
+### Añadido — modo de tiempo al crear tickets (2026-12-25)
+
+- **Tres formas de contar el tiempo.** El modal «Datos del ticket» permite elegir **Tiempo corrido**
+  (por defecto: empieza a correr al generar el lote), **Guardar tiempo** (solo descuenta mientras
+  hay sesión activa) y **Fecha específica** (vence en la fecha y hora locales elegidas).
+- **Vencimiento por reloj en RouterOS 6.** Para «Tiempo corrido» y «Fecha específica» cada usuario
+  lleva en su comentario el marcador `GBEXP:<lote>:<instante>` y se programa un scheduler de una
+  sola ejecución (`interval=0s`) que deshabilita los usuarios del lote, corta sus sesiones activas
+  y se elimina a sí mismo. La app interpreta ese marcador para mostrar el tiempo restante aunque el
+  router aún no haya ejecutado el scheduler.
+- **Duración de perfil intacta.** «Fecha específica» conserva el `limit-uptime` del perfil como
+  límite adicional; «Guardar tiempo» mantiene el comportamiento acumulado anterior.
+
+### Cambiado — tickets con PIN (2026-12-25)
+
+- **Un solo dato para el cliente.** Cada ticket es un PIN de seis dígitos y la app lo crea como
+  usuario del hotspot con contraseña vacía, que es lo que espera la pestaña PIN del portal actual
+  (MikroThemes) al calcular CHAP. El cliente solo usa el PIN.
+- **Portal actual sin cambios.** El portal de RouterOS ya admite el acceso con PIN y lo deja
+  activado por defecto: no se reemplaza `login.html` ni se toca el perfil del hotspot. Si el
+  portal muestra Usuario y Contraseña, usa el PIN como usuario y deja la contraseña vacía; los
+  tickets antiguos creados con contraseña igual al PIN siguen funcionando.
+- **Exportaciones centradas en el PIN.** El CSV usa las columnas
+  `PIN;Perfil;Duracion;DuracionTexto;Creado`; las tarjetas, PDF y QR siguen mostrando solo el PIN.
+
+### Cambiado — interfaz minimalista y registro en archivo (2026-12-25)
+
+- **Menos texto y controles en pantalla.** Se retiraron explicaciones largas, tarjetas de
+  conexión repetidas y botones redundantes de las páginas de conexión, inicio, tickets, generación,
+  perfiles, interfaces, histórico y guía.
+- **Un solo aviso visible.** `PageViewModel` muestra únicamente el último aviso accionable o error;
+  los mensajes de éxito e información se escriben en el registro y no se acumulan en pantalla.
+  El aviso se limpia al entrar en una página, al iniciar otra acción y al cancelar un formulario.
+- **Registro diario de actividad.** Los mensajes rutinarios, los resultados de conexión y los
+  diagnósticos se añaden a `logs/actividad-AAAA-MM-DD.log` dentro del almacén de datos de la app.
+  Los informes TLS y los fallos de conexión siguen guardándose como archivos independientes.
+- **Refresco automático silencioso.** El refresco cada 30 s de la lista de tickets no borra ni
+  reemplaza el aviso que el usuario esté leyendo.
+
+### Añadido — red Wi-Fi actual en los datos del ticket (2026-12-23)
+
+- **Red Wi-Fi propuesta automáticamente.** Al abrir «Datos del ticket», la aplicación consulta
+  la red Wi-Fi a la que está conectado el dispositivo y rellena el campo con su nombre, sin el
+  sufijo `_PA01`. Si el sistema no permite obtenerla, conserva la última usada o propone
+  `GB_nextGen` como ejemplo. El campo sigue siendo editable.
+- **Permiso de ubicación en Android.** Obtener el SSID exige `ACCESS_FINE_LOCATION`; si el
+  usuario deniega el permiso o la ubicación está apagada, no se bloquea la generación: se usa el
+  respaldo.
+
+### Corregido — alta de perfiles y mensajes de rechazo del router (2026-12-23)
+
+- **Crear y editar perfiles vuelve a funcionar en RouterOS 6.** `/ip/hotspot/user/profile` no
+  admite el campo `comment`; la duración del ticket se guarda ahora en `session-timeout`, que es
+  el campo nativo del perfil. Al listar se lee `session-timeout` y, como respaldo, el marcador
+  antiguo `GBM:voucher-duration=<duración>` del comentario.
+- **Mensajes de rechazo reales.** Ante un `!trap` de RouterOS se muestra el texto del router
+  (`Message`) en lugar de la categoría de tik4net, que en RouterOS 6 aparecía siempre como
+  «category not provided».
+
+### Añadido — diagnóstico TLS en la pantalla de conexión (2026-12-23)
+
+- **Probar conexión TLS.** La pantalla de conexión incluye un botón que ejecuta DNS, TCP,
+  handshake TLS, lectura del certificado y evaluación de nombre, vigencia, cadena y revocación.
+  El informe se muestra en pantalla, se guarda en la carpeta de datos de la app (subcarpeta
+  `logs`) y se puede copiar o compartir.
+- **Errores TLS explicados.** La fábrica de tik4net distingue ahora «el router rechazó el
+  handshake sin presentar certificado» (típico de RouterOS con `api-ssl` sin certificado, que
+  solo ofrece cifrados anonymous Diffie-Hellman) de un certificado rechazado por nombre, cadena,
+  vigencia o revocación, y traduce también los errores de credenciales y de red. Los intentos
+  fallidos de conexión se guardan en `logs/conexion-fallida-ultimo.txt`.
+- **Evaluación reutilizable.** `RouterCertificatePolicy.Evaluate` devuelve el detalle de la
+  política sin cambiar el comportamiento de `Validate`, y `RouterTlsDiagnostics` reproduce la
+  sonda completa con pruebas contra un servidor TLS local.
+- **Confianza explícita por huella (pinning).** Para uso personal con certificados autofirmados
+  del router, la pantalla de conexión permite guardar la huella SHA-256 del certificado exacto
+  (se rellena con «Confiar en este certificado» tras el diagnóstico o se pega a mano). La app
+  acepta solo ese certificado aunque sea autofirmado o no coincida el SAN; si la huella no
+  coincide, rechaza la conexión e indica que el certificado cambió.
+- **Mostrar u ocultar contraseña.** El campo de contraseña incluye un botón «Mostrar/Ocultar»
+  para revisar lo escrito sin perder el enmascarado por defecto.
+
 ### Añadido — edición y eliminación de perfiles (2026-10-17)
 
 - **Editar perfil desde cada fila.** Se pueden cambiar la velocidad y la duración del ticket sin

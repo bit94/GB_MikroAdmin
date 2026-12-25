@@ -15,18 +15,10 @@
 
   <Grid>
     <ScrollView>
-      <VerticalStackLayout Padding="16,12,16,24" Spacing="16">
-
-        <VerticalStackLayout Spacing="2">
-          <Label Text="Nuevo lote" Style="{StaticResource PageTitle}" />
-          <Label Text="{Binding Connection.Display, StringFormat='Router {0}'}" Style="{StaticResource Caption}" />
-        </VerticalStackLayout>
+      <VerticalStackLayout Padding="16,12,16,24" Spacing="12">
 
         <Border Style="{StaticResource Card}">
-          <VerticalStackLayout Spacing="16">
-            <Label Text="Cada ticket usa el mismo código como usuario y contraseña."
-                   Style="{StaticResource Caption}" />
-
+          <VerticalStackLayout Spacing="14">
             <VerticalStackLayout Spacing="6">
               <Label Text="Perfil" Style="{StaticResource FieldLabel}" />
               <Border Style="{StaticResource InputBorder}">
@@ -63,25 +55,14 @@
           </VerticalStackLayout>
         </Border>
 
-        <VerticalStackLayout BindableLayout.ItemsSource="{Binding Notices}" Spacing="2">
-          <BindableLayout.ItemTemplate>
-            <DataTemplate x:DataType="vm:Notice">
-              <Label Text="{Binding Text}" FontSize="13"
-                     TextColor="{Binding Severity, Converter={StaticResource NoticeColor}}" />
-            </DataTemplate>
-          </BindableLayout.ItemTemplate>
-        </VerticalStackLayout>
+        <Label Text="{Binding NoticeText}" IsVisible="{Binding HasNotice}" FontSize="13"
+               TextColor="{Binding NoticeLevel, Converter={StaticResource NoticeColor}}" />
 
         <VerticalStackLayout Spacing="10">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-            <VerticalStackLayout Spacing="2" VerticalOptions="Center">
-              <Label Text="Códigos generados" Style="{StaticResource SectionTitle}" Margin="0" />
-              <Label Text="{Binding GeneratedCountText}" Style="{StaticResource Caption}"
-                     IsVisible="{Binding CanExport}" />
-            </VerticalStackLayout>
+            <Label Text="Códigos generados" Style="{StaticResource CardTitle}" VerticalOptions="Center" />
             <Button Grid.Column="1" Text="Limpiar" Style="{StaticResource GhostButton}"
-                    Command="{Binding ClearGeneratedCommand}" IsEnabled="{Binding CanExport}"
-                    VerticalOptions="Center" />
+                    Command="{Binding ClearGeneratedCommand}" IsEnabled="{Binding CanExport}" />
           </Grid>
 
           <!-- Las acciones de entrega van antes de la lista para no quedar bajo cientos de códigos. -->
@@ -100,15 +81,12 @@
                       Command="{Binding ShareHtmlCommand}" IsEnabled="{Binding CanExport}"
                       Padding="8,0" FontSize="13" />
             </Grid>
-            <Label Text="Imprimir genera tarjetas con QR, 30 por hoja carta. CSV para Excel; PDF y HTML para compartir."
-                   Style="{StaticResource Caption}" />
           </VerticalStackLayout>
 
           <FlexLayout Wrap="Wrap" Direction="Row" AlignItems="Start"
                       BindableLayout.ItemsSource="{Binding Generated}">
             <BindableLayout.EmptyView>
-              <Label Text="Los códigos aparecerán aquí después de generar el lote."
-                     Style="{StaticResource Caption}" Margin="0,16" HorizontalOptions="Center" />
+              <Label Text="Sin códigos generados." Style="{StaticResource Caption}" Margin="0,8" />
             </BindableLayout.EmptyView>
             <BindableLayout.ItemTemplate>
               <DataTemplate x:DataType="services:CreatedHotspotUser">
@@ -135,7 +113,7 @@
       <Border BackgroundColor="{StaticResource Surface}" Stroke="{StaticResource Border}" StrokeThickness="1"
               StrokeShape="RoundRectangle 16" Padding="20" MaximumWidthRequest="480"
               HorizontalOptions="Center" VerticalOptions="Center">
-        <VerticalStackLayout Spacing="16">
+        <VerticalStackLayout Spacing="14">
           <VerticalStackLayout Spacing="2">
             <Label Text="Datos del ticket" Style="{StaticResource FormTitle}" />
             <Label Text="{Binding SelectedProfileDurationText}" Style="{StaticResource Caption}" />
@@ -144,7 +122,7 @@
           <VerticalStackLayout Spacing="6">
             <Label Text="Red Wi-Fi" Style="{StaticResource FieldLabel}" />
             <Border Style="{StaticResource InputBorder}">
-              <Entry Placeholder="Ej. GB_nextGen_PA01" Text="{Binding TicketSsid}"
+              <Entry Placeholder="Ej. GB_nextGen" Text="{Binding TicketSsid}"
                      BackgroundColor="Transparent" />
             </Border>
           </VerticalStackLayout>
@@ -157,16 +135,36 @@
             </Border>
           </VerticalStackLayout>
 
-          <VerticalStackLayout BindableLayout.ItemsSource="{Binding Notices}" Spacing="2">
-            <BindableLayout.ItemTemplate>
-              <DataTemplate x:DataType="vm:Notice">
-                <Label Text="{Binding Text}" FontSize="13"
-                       TextColor="{Binding Severity, Converter={StaticResource NoticeColor}}" />
-              </DataTemplate>
-            </BindableLayout.ItemTemplate>
+          <VerticalStackLayout Spacing="6">
+            <Label Text="Tiempo del ticket" Style="{StaticResource FieldLabel}" />
+            <Border Style="{StaticResource InputBorder}">
+              <Picker Title="Forma de tiempo" ItemsSource="{Binding ExpiryModeOptions}"
+                      ItemDisplayBinding="{Binding Label, x:DataType=vm:TicketExpiryModeOption}"
+                      SelectedItem="{Binding SelectedExpiryModeOption}" BackgroundColor="Transparent" />
+            </Border>
+            <Label Text="{Binding ExpiryModeHint}" Style="{StaticResource Caption}" />
           </VerticalStackLayout>
 
-          <BoxView HeightRequest="1" Color="{StaticResource Border}" />
+          <Grid IsVisible="{Binding IsSpecificExpiry}" ColumnDefinitions="*,*" ColumnSpacing="10">
+            <VerticalStackLayout Spacing="6">
+              <Label Text="Vence el" Style="{StaticResource FieldLabel}" />
+              <Border Style="{StaticResource InputBorder}">
+                <DatePicker Date="{Binding SpecificExpiryDate}" Format="yyyy-MM-dd"
+                            BackgroundColor="Transparent" />
+              </Border>
+            </VerticalStackLayout>
+            <VerticalStackLayout Grid.Column="1" Spacing="6">
+              <Label Text="Hora" Style="{StaticResource FieldLabel}" />
+              <Border Style="{StaticResource InputBorder}">
+                <TimePicker Time="{Binding SpecificExpiryTime}" Format="HH:mm"
+                            BackgroundColor="Transparent" />
+              </Border>
+            </VerticalStackLayout>
+          </Grid>
+
+          <Label Text="{Binding NoticeText}" IsVisible="{Binding HasNotice}" FontSize="13"
+                 TextColor="{Binding NoticeLevel, Converter={StaticResource NoticeColor}}" />
+
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
             <Button Text="Generar lote" Style="{StaticResource PrimaryButton}"
                     Command="{Binding CreateBatchCommand}" />

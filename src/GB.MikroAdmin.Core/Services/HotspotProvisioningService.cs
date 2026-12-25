@@ -19,12 +19,16 @@ public interface IHotspotProvisioningService
         string profile,
         TimeSpan limit,
         IProgress<BatchProgress>? progress = null,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        TicketExpiryMode expiryMode = TicketExpiryMode.RunningTime,
+        DateTimeOffset? expiresAt = null);
 }
 
 /// <summary>
-/// Genera tickets donde el código visible es a la vez usuario y contraseña, que es lo que
-/// permite entregar un solo dato al cliente.
+/// Genera tickets cuyo PIN visible es el nombre de usuario del hotspot y cuya contraseña queda
+/// vacía. El portal actual (MikroThemes) tiene la pestaña PIN activada por defecto: envía el PIN
+/// como usuario y calcula el reto CHAP con la contraseña vacía, así que un ticket con
+/// contraseña igual al PIN es rechazado como usuario inválido.
 /// </summary>
 public sealed class HotspotProvisioningService : IHotspotProvisioningService
 {
@@ -47,7 +51,9 @@ public sealed class HotspotProvisioningService : IHotspotProvisioningService
         string profile,
         TimeSpan limit,
         IProgress<BatchProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        TicketExpiryMode expiryMode = TicketExpiryMode.RunningTime,
+        DateTimeOffset? expiresAt = null)
     {
         if (quantity is < MinQuantity or > MaxQuantity)
             throw new ArgumentOutOfRangeException(nameof(quantity), quantity, $"La cantidad debe estar entre {MinQuantity} y {MaxQuantity}.");
@@ -58,8 +64,39 @@ public sealed class HotspotProvisioningService : IHotspotProvisioningService
 
         // Los códigos se acuñan primero para poder detectar un duplicado dentro del mismo lote
         // sin haber creado ya parte de los usuarios en el router.
+        if (!Enum.IsDefined(expiryMode))
+            throw new ArgumentOutOfRangeException(nameof(expiryMode), expiryMode, "Modo de tiempo no valido.");
+
+        var now = DateTimeOffset.Now;
+        DateTimeOffset? absoluteExpiry = expiryMode switch
+        {
+            TicketExpiryMode.RunningTime => now + limit,
+            TicketExpiryMode.SpecificDate => expiresAt
+                ?? throw new ArgumentException("Indica la fecha y hora de vencimiento.", nameof(expiresAt)),
+            _ => null
+        };
+        if (expiryMode is TicketExpiryMode.SpecificDate && absoluteExpiry <= now)
+            throw new ArgumentOutOfRangeException(
+                nameof(expiresAt), expiresAt, "La fecha y hora de vencimiento debe ser futura.");
+        if (absoluteExpiry is { } precise)
+            absoluteExpiry = new DateTimeOffset(
+                precise.Ticks - precise.Ticks % TimeSpan.TicksPerSecond, precise.Offset);
+
+        cancellationToken.ThrowIfCancellationRequested();
+
         var codes = new Queue<string>(CoiningCodes(quantity));
         var seen = new HashSet<string>(codes, StringComparer.OrdinalIgnoreCase);
+
+        // El reloj de RouterOS no entiende de lotes: cada usuario lleva en su comentario el
+        // instante de vencimiento y un scheduler los deshabilita a todos de una vez. Se programa
+        // antes de crear usuarios para que una interrupcion a mitad del lote no deje tickets
+        // con reloj corriendo sin vencimiento.
+        var batchId = Guid.NewGuid().ToString("N");
+        string? comment = absoluteExpiry is { } scheduled
+            ? TicketExpiryMarker.Format(batchId, scheduled)
+            : null;
+        if (absoluteExpiry is { } expiry)
+            await _router.ScheduleUserExpiryAsync(batchId, expiry, cancellationToken);
 
         var created = new List<CreatedHotspotUser>(quantity);
         var failed = new List<string>();
@@ -79,8 +116,8 @@ public sealed class HotspotProvisioningService : IHotspotProvisioningService
             {
                 try
                 {
-                    await _router.AddUserAsync(code, code, profile, limit, cancellationToken);
-                    created.Add(new CreatedHotspotUser(code, code));
+                    await _router.AddUserAsync(code, string.Empty, profile, limit, cancellationToken, comment);
+                    created.Add(new CreatedHotspotUser(code, string.Empty));
                     resolved++;
                     break;
                 }

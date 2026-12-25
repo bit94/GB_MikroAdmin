@@ -15,51 +15,47 @@
     <views:NoticeColorConverter x:Key="NoticeColor" />
   </ContentPage.Resources>
 
-  <Grid RowDefinitions="Auto,Auto,*">
-
-    <!-- Barra de conexión: en uso diario el dato más importante es a qué router estás pegado. -->
-    <Border Grid.Row="0" Style="{StaticResource Card}" BackgroundColor="{StaticResource SurfaceAlt}" Margin="12,12,12,0">
-      <Grid ColumnDefinitions="*,Auto">
-        <VerticalStackLayout Spacing="1">
-          <Label Text="Conectado a" Style="{StaticResource Caption}" />
-          <Label Text="{Binding Connection.Display}" FontAttributes="Bold" />
-        </VerticalStackLayout>
-        <Button Grid.Column="1" Text="Actualizar" Command="{Binding RefreshCommand}" Padding="14,6" />
-      </Grid>
-    </Border>
-
-    <VerticalStackLayout Grid.Row="1" Padding="12,10,12,0" Spacing="8">
+  <Grid RowDefinitions="Auto,*">
+    <VerticalStackLayout Grid.Row="0" Padding="12,12,12,0" Spacing="8">
       <Label Text="{Binding Summary}" Style="{StaticResource Caption}" />
 
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-        <Entry Placeholder="Buscar por código o perfil" Text="{Binding Filter}" />
-        <HorizontalStackLayout Grid.Column="1" Spacing="4">
-          <CheckBox IsChecked="{Binding OnlyExpired}" Color="{StaticResource StateExpired}" />
-          <Label Text="Solo agotados" VerticalOptions="Center" Style="{StaticResource Caption}" />
-        </HorizontalStackLayout>
+        <Entry Placeholder="Buscar código o perfil" Text="{Binding Filter}" />
+        <Button Grid.Column="1" Text="Actualizar" Command="{Binding RefreshCommand}" Padding="12,6" />
       </Grid>
 
-      <HorizontalStackLayout Spacing="8">
-        <Button Text="Eliminar seleccionado" Command="{Binding DeleteSelectedCommand}"
-                IsEnabled="{Binding HasSelectedUser}" Style="{StaticResource DangerButton}" Padding="12,6" />
-        <Button Text="Limpiar agotados" Command="{Binding RemoveExpiredCommand}" Padding="12,6" />
-      </HorizontalStackLayout>
+      <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+        <Border Style="{StaticResource InputBorder}">
+          <Picker Title="Estado" ItemsSource="{Binding StateOptions}"
+                  ItemDisplayBinding="{Binding Label, x:DataType=vm:TicketStateFilterOption}"
+                  SelectedItem="{Binding SelectedStateOption}" BackgroundColor="Transparent" />
+        </Border>
+        <Border Grid.Column="1" Style="{StaticResource InputBorder}">
+          <Picker Title="Perfil" ItemsSource="{Binding ProfileOptions}"
+                  ItemDisplayBinding="{Binding Label, x:DataType=vm:TicketProfileFilterOption}"
+                  SelectedItem="{Binding SelectedProfileOption}" BackgroundColor="Transparent" />
+        </Border>
+      </Grid>
 
-      <!-- Avisos con severidad; se conservan los últimos para poder releer un error. -->
-      <VerticalStackLayout BindableLayout.ItemsSource="{Binding Notices}">
-        <BindableLayout.ItemTemplate>
-          <DataTemplate x:DataType="vm:Notice">
-            <Label Text="{Binding Text}" FontSize="13"
-                   TextColor="{Binding Severity, Converter={StaticResource NoticeColor}}"
-                   Margin="0,0,0,2" />
-          </DataTemplate>
-        </BindableLayout.ItemTemplate>
-      </VerticalStackLayout>
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <Border Style="{StaticResource InputBorder}">
+          <Picker Title="Ordenar" ItemsSource="{Binding SortOptions}"
+                  ItemDisplayBinding="{Binding Label, x:DataType=vm:TicketSortFilterOption}"
+                  SelectedItem="{Binding SelectedSortOption}" BackgroundColor="Transparent" />
+        </Border>
+        <Button Grid.Column="1" Text="Limpiar agotados" Command="{Binding RemoveExpiredCommand}" Padding="12,6" />
+      </Grid>
+
+      <Label Text="{Binding FilteredCountText}" IsVisible="{Binding HasActiveFilter}"
+             Style="{StaticResource Caption}" />
+
+      <Label Text="{Binding NoticeText}" IsVisible="{Binding HasNotice}" FontSize="13"
+             TextColor="{Binding NoticeLevel, Converter={StaticResource NoticeColor}}" />
     </VerticalStackLayout>
 
     <!-- Lista de tickets: código, perfil, tiempo restante y acción directa por fila. -->
-    <CollectionView Grid.Row="2" ItemsSource="{Binding FilteredUsers}" Margin="12,4,12,12"
-                    SelectionMode="Single" SelectedItem="{Binding SelectedUser}">
+    <CollectionView Grid.Row="1" ItemsSource="{Binding FilteredUsers}" Margin="12,4,12,12"
+                    SelectionMode="None">
       <CollectionView.EmptyView>
         <Label Text="No hay tickets que coincidan." Style="{StaticResource Caption}" HorizontalOptions="Center" Margin="0,30" />
       </CollectionView.EmptyView>

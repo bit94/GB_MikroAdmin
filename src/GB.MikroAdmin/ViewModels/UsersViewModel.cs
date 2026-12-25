@@ -23,6 +23,7 @@ public sealed class UsersViewModel : PageViewModel
     private readonly IHotspotProvisioningService _provisioning;
     private readonly ITicketHistoryStore _history;
     private readonly IFileExporter _exporter;
+    private readonly IWifiSsidProvider _wifiSsid;
 
     private string _filter = string.Empty;
     private string _batchQuantity = "10";
@@ -30,9 +31,13 @@ public sealed class UsersViewModel : PageViewModel
     private string _ticketSsid = string.Empty;
     private string _ticketPrice = string.Empty;
     private string _ticketStatusUrl = string.Empty;
-    private HotspotUser? _selectedUser;
     private HotspotProfile? _selectedProfile;
-    private bool _onlyExpired;
+    private TicketExpiryModeOption? _selectedExpiryModeOption;
+    private DateTime _specificExpiryDate = DateTime.Today.AddDays(1);
+    private TimeSpan _specificExpiryTime = new(23, 59, 0);
+    private TicketStateFilterOption? _selectedStateOption;
+    private TicketProfileFilterOption? _selectedProfileOption;
+    private TicketSortFilterOption? _selectedSortOption;
     private string _progressText = string.Empty;
     private double _progressPercent;
     private bool _isGenerating;
@@ -45,35 +50,73 @@ public sealed class UsersViewModel : PageViewModel
         IHotspotProvisioningService provisioning,
         ITicketHistoryStore history,
         IFileExporter exporter,
-        ConnectionState connection) : base(connection)
+        IWifiSsidProvider wifiSsid,
+        ConnectionState connection,
+        IDiagnosticLog log) : base(connection, log)
     {
         _router = router;
         _provisioning = provisioning;
         _history = history;
         _exporter = exporter;
+        _wifiSsid = wifiSsid;
 
         // El formulario de generación se recuerda entre arranques: cantidad, red y precio.
         _batchQuantity = Preferences.Default.Get(QuantityPreference, "10");
         _ticketSsid = Preferences.Default.Get(SsidPreference, string.Empty);
         _ticketPrice = Preferences.Default.Get(PricePreference, string.Empty);
 
+        StateOptions =
+        [
+            new("Todos los estados", null),
+            new("En línea", TicketState.Online),
+            new("Pausados", TicketState.Paused),
+            new("Sin usar", TicketState.Available),
+            new("Agotados", TicketState.Expired),
+            new("Sin límite", TicketState.Unlimited)
+        ];
+        SortOptions =
+        [
+            new("Código (A–Z)", TicketSortOrder.NameAscending),
+            new("Código (Z–A)", TicketSortOrder.NameDescending),
+            new("Perfil (A–Z)", TicketSortOrder.ProfileAscending),
+            new("Menos tiempo restante", TicketSortOrder.RemainingAscending),
+            new("Más tiempo restante", TicketSortOrder.RemainingDescending),
+            new("Estado", TicketSortOrder.State)
+        ];
+        ExpiryModeOptions =
+        [
+            new("Tiempo corrido", TicketExpiryMode.RunningTime,
+                "El tiempo empieza a correr al generar el lote, aunque el cliente no se conecte."),
+            new("Guardar tiempo", TicketExpiryMode.SavedTime,
+                "Solo se descuenta mientras el cliente está conectado; se pausa al desconectarse."),
+            new("Fecha específica", TicketExpiryMode.SpecificDate,
+                "Los tickets dejan de funcionar en la fecha y hora indicadas.")
+        ];
+        _selectedExpiryModeOption = ExpiryModeOptions[0];
+        _selectedStateOption = StateOptions[0];
+        _selectedSortOption = SortOptions[0];
+
+        ProfileOptions.Add(new("Todos los perfiles", null));
+        _selectedProfileOption = ProfileOptions[0];
+
         RefreshCommand = new AsyncCommand(RefreshAsync);
         OpenBatchDialogCommand = new AsyncCommand(OpenBatchDialogAsync);
         CancelBatchDialogCommand = new AsyncCommand(() =>
         {
             IsBatchDialogVisible = false;
+            ClearNotice();
             return Task.CompletedTask;
         });
         CreateBatchCommand = new AsyncCommand(CreateBatchAsync);
         CancelBatchCommand = new AsyncCommand(() => { _batchCancellation?.Cancel(); return Task.CompletedTask; });
         DeleteUserCommand = new AsyncCommand<HotspotUser>(DeleteUserAsync);
-        DeleteSelectedCommand = new AsyncCommand(DeleteSelectedAsync);
         RemoveExpiredCommand = new AsyncCommand(RemoveExpiredAsync);
         ClearGeneratedCommand = new AsyncCommand(() =>
         {
             Generated.Clear();
             _currentBatch = null;
             Raise(nameof(CanExport));
+            Info("Lista de códigos generados vaciada.");
             return Task.CompletedTask;
         });
         ExportCsvCommand = new AsyncCommand(ExportCsvAsync);
@@ -89,6 +132,14 @@ public sealed class UsersViewModel : PageViewModel
     public ObservableCollection<HotspotUser> FilteredUsers { get; } = [];
 
     public ObservableCollection<HotspotProfile> Profiles { get; } = [];
+
+    public ObservableCollection<TicketProfileFilterOption> ProfileOptions { get; } = [];
+
+    public IReadOnlyList<TicketStateFilterOption> StateOptions { get; }
+
+    public IReadOnlyList<TicketSortFilterOption> SortOptions { get; }
+
+    public IReadOnlyList<TicketExpiryModeOption> ExpiryModeOptions { get; }
 
     public ObservableCollection<CreatedHotspotUser> Generated { get; } = [];
     /// <summary>Texto de progreso mostrado durante la generación de un lote.</summary>
@@ -141,11 +192,48 @@ public sealed class UsersViewModel : PageViewModel
         set { if (Set(ref _filter, value)) ApplyFilter(); }
     }
 
-    public bool OnlyExpired
+    public TicketStateFilterOption? SelectedStateOption
     {
-        get => _onlyExpired;
-        set { if (Set(ref _onlyExpired, value)) ApplyFilter(); }
+        get => _selectedStateOption;
+        set
+        {
+            if (value is null || Equals(_selectedStateOption, value))
+                return;
+            if (Set(ref _selectedStateOption, value))
+                ApplyFilter();
+        }
     }
+
+    public TicketProfileFilterOption? SelectedProfileOption
+    {
+        get => _selectedProfileOption;
+        set
+        {
+            if (value is null || Equals(_selectedProfileOption, value))
+                return;
+            if (Set(ref _selectedProfileOption, value))
+                ApplyFilter();
+        }
+    }
+
+    public TicketSortFilterOption? SelectedSortOption
+    {
+        get => _selectedSortOption;
+        set
+        {
+            if (value is null || Equals(_selectedSortOption, value))
+                return;
+            if (Set(ref _selectedSortOption, value))
+                ApplyFilter();
+        }
+    }
+
+    public bool HasActiveFilter =>
+        !string.IsNullOrWhiteSpace(Filter) ||
+        SelectedStateOption?.State is not null ||
+        SelectedProfileOption?.Profile is not null;
+
+    public string FilteredCountText => $"{FilteredUsers.Count} de {Users.Count} tickets";
 
     public string BatchQuantity
     {
@@ -182,17 +270,40 @@ public sealed class UsersViewModel : PageViewModel
 
     public string TicketStatusUrl { get => _ticketStatusUrl; set => Set(ref _ticketStatusUrl, value); }
 
-    public HotspotUser? SelectedUser
+    /// <summary>Forma de contar el tiempo del lote; por defecto empieza a correr al generarlo.</summary>
+    public TicketExpiryModeOption? SelectedExpiryModeOption
     {
-        get => _selectedUser;
+        get => _selectedExpiryModeOption;
         set
         {
-            if (Set(ref _selectedUser, value))
-                Raise(nameof(HasSelectedUser));
+            if (value is null || Equals(_selectedExpiryModeOption, value))
+                return;
+
+            if (Set(ref _selectedExpiryModeOption, value))
+            {
+                Raise(nameof(IsSpecificExpiry));
+                Raise(nameof(ExpiryModeHint));
+            }
         }
     }
 
-    public bool HasSelectedUser => SelectedUser is not null;
+    public bool IsSpecificExpiry => SelectedExpiryModeOption?.Mode is TicketExpiryMode.SpecificDate;
+
+    public string ExpiryModeHint => SelectedExpiryModeOption?.Hint ?? string.Empty;
+
+    /// <summary>Fecha local elegida para el modo «Fecha específica».</summary>
+    public DateTime SpecificExpiryDate
+    {
+        get => _specificExpiryDate;
+        set => Set(ref _specificExpiryDate, value);
+    }
+
+    /// <summary>Hora local elegida para el modo «Fecha específica».</summary>
+    public TimeSpan SpecificExpiryTime
+    {
+        get => _specificExpiryTime;
+        set => Set(ref _specificExpiryTime, value);
+    }
 
     public HotspotProfile? SelectedProfile
     {
@@ -221,7 +332,6 @@ public sealed class UsersViewModel : PageViewModel
     public ICommand CreateBatchCommand { get; }
     public ICommand CancelBatchCommand { get; }
     public ICommand DeleteUserCommand { get; }
-    public ICommand DeleteSelectedCommand { get; }
     public ICommand RemoveExpiredCommand { get; }
     public ICommand ClearGeneratedCommand { get; }
     public ICommand ExportCsvCommand { get; }
@@ -230,25 +340,29 @@ public sealed class UsersViewModel : PageViewModel
     public ICommand ShareHtmlCommand { get; }
     public ICommand CopyGeneratedCommand { get; }
 
-    public Task RefreshAsync() => RunAsync(async () =>
+    public Task RefreshAsync() => RunAsync(RefreshCoreAsync);
+
+    /// <summary>Refresco automático cada 30 s: no borra ni pisa el aviso que el usuario esté leyendo.</summary>
+    public Task RefreshSilentlyAsync()
+        => RunAsync(RefreshCoreAsync, clearNotice: false);
+
+    private async Task RefreshCoreAsync()
     {
-        if (!Connection.IsConnected)
-        {
-            Warn("No hay conexión activa con el router.");
+        if (!await EnsureConnectedAsync())
             return;
-        }
 
         var users = await _router.GetUsersAsync();
         var profiles = await _router.GetProfilesAsync();
 
         Users.Clear();
-        foreach (var user in users.OrderBy(u => u.Name))
+        foreach (var user in users)
             Users.Add(user);
 
-        SelectedUser = Users.FirstOrDefault(u => u.Name == SelectedUser?.Name);
         Profiles.Clear();
         foreach (var profile in profiles)
             Profiles.Add(profile);
+
+        UpdateProfileOptions();
 
         // En el primer refresco se recupera el perfil usado la última vez; después se mantiene
         // el que esté seleccionado aunque la lista se recargue.
@@ -256,26 +370,59 @@ public sealed class UsersViewModel : PageViewModel
         SelectedProfile = Profiles.FirstOrDefault(p => p.Name == preferredProfile) ?? Profiles.FirstOrDefault();
         ApplyFilter();
         Connection.Refresh();
-    });
+    }
+
+    private void UpdateProfileOptions()
+    {
+        var selected = SelectedProfileOption?.Profile;
+        var options = new List<TicketProfileFilterOption>
+        {
+            new("Todos los perfiles", null)
+        };
+        options.AddRange(Profiles.Select(profile => new TicketProfileFilterOption(profile.Name, profile.Name)));
+
+        var chosen = options.FirstOrDefault(option =>
+                         string.Equals(option.Profile, selected, StringComparison.OrdinalIgnoreCase))
+                     ?? options[0];
+
+        ProfileOptions.Clear();
+        foreach (var option in options)
+            ProfileOptions.Add(option);
+
+        // Se actualiza el campo directamente para no aplicar el filtro antes de que termine el
+        // refresco; se avisa siempre porque el selector pudo perder la selección al cambiar la lista.
+        _selectedProfileOption = chosen;
+        Raise(nameof(SelectedProfileOption));
+    }
 
     /// <summary>
     /// Antes de pedir red y precio se valida lo elegido en la página: si falta el perfil o su
     /// duración, el modal no se abre y el aviso queda junto al formulario que hay que corregir.
     /// </summary>
-    private Task OpenBatchDialogAsync()
+    private async Task OpenBatchDialogAsync()
     {
+        if (!await EnsureConnectedAsync())
+            return;
+
+        ClearNotice();
         try
         {
             ValidateBatchSetup();
-            Notices.Clear();
+
+            // Se propone la red a la que está conectado el dispositivo. Si Android no da el
+            // SSID (sin permiso de ubicación o con la ubicación apagada) queda la última usada
+            // o, en su defecto, el nombre de ejemplo.
+            var detected = await _wifiSsid.GetCurrentSsidAsync();
+            var resolved = WifiSsidResolver.Resolve(detected, TicketSsid);
+            if (!string.Equals(TicketSsid, resolved, StringComparison.Ordinal))
+                TicketSsid = resolved;
+
             IsBatchDialogVisible = true;
         }
         catch (Exception exception)
         {
             Fail(exception.Message);
         }
-
-        return Task.CompletedTask;
     }
 
     private (int Count, HotspotProfile Profile, TimeSpan Duration) ValidateBatchSetup()
@@ -303,6 +450,8 @@ public sealed class UsersViewModel : PageViewModel
     {
         if (IsGenerating)
             return;
+        if (!await EnsureConnectedAsync())
+            return;
 
         int count;
         HotspotProfile profile;
@@ -312,18 +461,21 @@ public sealed class UsersViewModel : PageViewModel
         string? brand;
         string? statusUrl;
         DateTimeOffset createdAt;
+        TicketExpiryMode expiryMode;
+        DateTimeOffset? expiresAt;
 
+        // Cada envío empieza sin el error del intento anterior: el modal muestra solo el
+        // problema que hay que corregir ahora.
+        ClearNotice();
         try
         {
-            // Cada envío empieza sin avisos del intento anterior: el modal muestra solo el
-            // error que hay que corregir ahora, no la historia de la página.
-            Notices.Clear();
             (count, profile, duration) = ValidateBatchSetup();
 
             // Todo lo que puede fallar por el formulario se valida antes de crear usuarios:
             // un precio mal escrito no debe dejar tickets huérfanos en el router.
             ssid = RequiredSsid();
             price = RequiredPrice();
+            (expiryMode, expiresAt) = ResolveExpiry();
             brand = NullIfEmpty(TicketBrand);
             statusUrl = NullIfEmpty(TicketStatusUrl);
             createdAt = DateTimeOffset.Now;
@@ -362,14 +514,22 @@ public sealed class UsersViewModel : PageViewModel
             try
             {
                 var created = await _provisioning.CreateBatchAsync(
-                    count, profile.Name, duration, progress, _batchCancellation.Token);
+                    count, profile.Name, duration, progress, _batchCancellation.Token, expiryMode, expiresAt);
 
                 foreach (var ticket in created)
                     Generated.Add(ticket);
 
                 _currentBatch = Snapshot(created);
                 await _history.SaveAsync(_currentBatch);
-                Success($"Se crearon {created.Count} tickets de {TicketBatchExport.Humanize(duration)}. " +
+                var expiryNote = expiryMode switch
+                {
+                    TicketExpiryMode.SavedTime =>
+                        " El tiempo solo se descuenta mientras el cliente está conectado.",
+                    TicketExpiryMode.SpecificDate when expiresAt is { } deadline =>
+                        $" Vence el {deadline:dd/MM/yyyy HH:mm}.",
+                    _ => " El tiempo corre desde ahora."
+                };
+                Success($"Se crearon {created.Count} tickets de {TicketBatchExport.Humanize(duration)}.{expiryNote} " +
                         "Puedes exportarlos o imprimirlos.");
             }
             catch (OperationCanceledException)
@@ -387,6 +547,10 @@ public sealed class UsersViewModel : PageViewModel
             }
 
             await LoadUsersAsync();
+        }
+        catch (RouterConnectionException exception)
+        {
+            await Connection.HandleConnectionLostAsync(exception.Message);
         }
         catch (Exception exception)
         {
@@ -417,6 +581,20 @@ public sealed class UsersViewModel : PageViewModel
 
         _currentBatch = snapshot([.. Generated]);
         await _history.SaveAsync(_currentBatch);
+    }
+
+    private (TicketExpiryMode Mode, DateTimeOffset? ExpiresAt) ResolveExpiry()
+    {
+        var option = SelectedExpiryModeOption ?? ExpiryModeOptions[0];
+        if (option.Mode is not TicketExpiryMode.SpecificDate)
+            return (option.Mode, null);
+
+        var local = DateTime.SpecifyKind(SpecificExpiryDate.Date + SpecificExpiryTime, DateTimeKind.Local);
+        var expiresAt = new DateTimeOffset(local);
+        if (expiresAt <= DateTimeOffset.Now)
+            throw new ArgumentException("La fecha y hora de vencimiento debe ser futura.");
+
+        return (option.Mode, expiresAt);
     }
 
     /// <summary>La red y el precio se imprimen en cada tarjeta, así que ambos son obligatorios.</summary>
@@ -514,23 +692,6 @@ public sealed class UsersViewModel : PageViewModel
         await LoadUsersAsync();
     });
 
-    private Task DeleteSelectedAsync() => RunAsync(async () =>
-    {
-        var user = SelectedUser;
-        if (user is null)
-        {
-            Info("Selecciona un ticket de la lista.");
-            return;
-        }
-
-        if (await _router.RemoveUsersAsync([user.Name]) == 0)
-            throw new InvalidOperationException($"El ticket «{user.Name}» ya no existe en el router.");
-
-        SelectedUser = null;
-        Success($"Ticket «{user.Name}» eliminado.");
-        await LoadUsersAsync();
-    });
-
     private Task RemoveExpiredAsync() => RunAsync(async () =>
     {
         var expired = Users.Where(u => u.IsExpired).Select(u => u.Name).ToList();
@@ -560,29 +721,25 @@ public sealed class UsersViewModel : PageViewModel
     {
         var users = await _router.GetUsersAsync();
         Users.Clear();
-        foreach (var user in users.OrderBy(u => u.Name))
+        foreach (var user in users)
             Users.Add(user);
-        SelectedUser = Users.FirstOrDefault(u => u.Name == SelectedUser?.Name);
         ApplyFilter();
     }
 
     private void ApplyFilter()
     {
-        var text = Filter.Trim();
-        var query = Users.AsEnumerable();
-
-        if (OnlyExpired)
-            query = query.Where(u => u.State is TicketState.Expired);
-        if (text.Length > 0)
-            query = query.Where(u =>
-                u.Name.Contains(text, StringComparison.OrdinalIgnoreCase) ||
-                u.Profile.Contains(text, StringComparison.OrdinalIgnoreCase));
+        var result = TicketListQuery.Apply(
+            Users,
+            new TicketListFilter(Filter, SelectedStateOption?.State, SelectedProfileOption?.Profile),
+            SelectedSortOption?.Order ?? TicketSortOrder.NameAscending);
 
         FilteredUsers.Clear();
-        foreach (var user in query)
+        foreach (var user in result)
             FilteredUsers.Add(user);
 
         Raise(nameof(Summary));
+        Raise(nameof(HasActiveFilter));
+        Raise(nameof(FilteredCountText));
     }
 
     /// <summary>Resumen en una línea, para leer el estado del router de un vistazo.</summary>
@@ -593,3 +750,15 @@ public sealed class UsersViewModel : PageViewModel
           $"{Users.Count(u => u.State is TicketState.Available)} sin usar · " +
           $"{Users.Count(u => u.State is TicketState.Expired)} agotados";
 }
+
+/// <summary>Opción visible en el selector de estado; null representa «todos».</summary>
+public sealed record TicketStateFilterOption(string Label, TicketState? State);
+
+/// <summary>Opción visible en el selector de perfil; null representa «todos».</summary>
+public sealed record TicketProfileFilterOption(string Label, string? Profile);
+
+/// <summary>Opción visible en el selector de orden de la lista.</summary>
+public sealed record TicketSortFilterOption(string Label, TicketSortOrder Order);
+
+/// <summary>Opción visible en el selector de forma de contar el tiempo del lote.</summary>
+public sealed record TicketExpiryModeOption(string Label, TicketExpiryMode Mode, string Hint);
