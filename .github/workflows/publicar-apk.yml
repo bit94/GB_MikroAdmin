@@ -1,0 +1,179 @@
+name: Publicar APK
+
+# Publica una version firmada en GitHub Releases.
+#
+# Requisitos en Settings > Secrets and variables > Actions:
+#   ANDROID_KEYSTORE_BASE64    keystore de release en base64
+#   ANDROID_KEYSTORE_PASSWORD  contrasena del keystore
+#   ANDROID_KEY_ALIAS          alias dentro del keystore (gb-mikroadmin)
+#
+# Al ejecutarse incrementa la version del proyecto, corre las pruebas,
+# compila y firma el APK, sube el commit de version, crea el tag vX.Y.Z y
+# publica el release con el archivo GB-MikroAdmin.apk.
+#
+# Se ejecuta solo con cada push a master/main (incremento patch) y tambien
+# manualmente para elegir minor/major o una version exacta. El commit de
+# version que genera el propio flujo no dispara otra publicacion.
+
+on:
+  push:
+    branches: [master, main]
+  workflow_dispatch:
+    inputs:
+      release_type:
+        description: 'Tipo de incremento de version'
+        required: true
+        default: patch
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+      version:
+        description: 'Version exacta opcional (ej. 1.2.3); si se indica, ignora release_type'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publicar-apk
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+jobs:
+  pruebas:
+    name: Pruebas de la logica
+    if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'chore(release):')
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Restaurar
+        run: dotnet restore src/GB.MikroAdmin.Core/GB.MikroAdmin.Core.csproj
+
+      - name: Probar
+        run: dotnet test tests/GB.MikroAdmin.Tests/GB.MikroAdmin.Tests.csproj -p:TreatWarningsAsErrors=true --verbosity normal
+
+  publicar:
+    name: Compilar, firmar y publicar
+    needs: pruebas
+    if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'chore(release):')
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # En push se toma la punta actual de la rama (no el SHA del evento)
+          # para que ejecuciones seguidas no pisen el incremento anterior.
+          ref: ${{ github.event_name == 'push' && github.ref_name || github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: true
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Instalar carga de trabajo de MAUI para Android
+        run: dotnet workload install maui-android
+
+      - name: Preparar keystore de firma
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:ANDROID_KEYSTORE_BASE64) -or
+              [string]::IsNullOrWhiteSpace($env:ANDROID_KEYSTORE_PASSWORD) -or
+              [string]::IsNullOrWhiteSpace($env:ANDROID_KEY_ALIAS)) {
+              throw 'Faltan secretos de firma: configura ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD y ANDROID_KEY_ALIAS en Settings > Secrets and variables > Actions.'
+          }
+
+          if ($env:ANDROID_KEY_ALIAS -ne 'gb-mikroadmin') {
+              throw "ANDROID_KEY_ALIAS debe ser gb-mikroadmin (valor actual: $env:ANDROID_KEY_ALIAS)."
+          }
+
+          $keyStoreDirectory = Join-Path $env:USERPROFILE '.gb-mikroadmin'
+          New-Item -ItemType Directory -Path $keyStoreDirectory -Force | Out-Null
+          [IO.File]::WriteAllBytes(
+              (Join-Path $keyStoreDirectory 'gb-mikroadmin-release.keystore'),
+              [Convert]::FromBase64String($env:ANDROID_KEYSTORE_BASE64))
+          [IO.File]::WriteAllText(
+              (Join-Path $keyStoreDirectory 'CONTRASENA.txt'),
+              $env:ANDROID_KEYSTORE_PASSWORD,
+              [Text.UTF8Encoding]::new($false))
+
+      - name: Compilar y firmar APK
+        shell: pwsh
+        run: |
+          $rawType = '${{ inputs.release_type }}'.Trim()
+          if (-not $rawType) { $rawType = 'patch' }
+          $buildArgs = @('-SkipTests', '-SkipUpload', '-ReleaseType', (Get-Culture).TextInfo.ToTitleCase($rawType))
+          $explicitVersion = '${{ inputs.version }}'.Trim()
+          if ($explicitVersion) {
+              $buildArgs += @('-Version', $explicitVersion)
+          }
+          & "$env:GITHUB_WORKSPACE\publicar_app_mikroadmin.ps1" @buildArgs
+
+      - name: Subir cambio de version y crear release
+        shell: pwsh
+        run: |
+          $projectPath = Join-Path $env:GITHUB_WORKSPACE 'src\GB.MikroAdmin\GB.MikroAdmin.csproj'
+          $content = [IO.File]::ReadAllText($projectPath)
+          $version = [regex]::Match($content, '<ApplicationDisplayVersion>\s*([^<]+?)\s*</ApplicationDisplayVersion>').Groups[1].Value
+          $code = [regex]::Match($content, '<ApplicationVersion>\s*(\d+)\s*</ApplicationVersion>').Groups[1].Value
+          $tag = "v$version"
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add src/GB.MikroAdmin/GB.MikroAdmin.csproj
+          if (git diff --cached --quiet) {
+              Write-Host "La version no cambio ($version / $code)."
+          }
+          else {
+              git commit -m "chore(release): v$version ($code)"
+              git push
+          }
+
+          $releaseExists = $false
+          $null = gh release view $tag --repo $env:GITHUB_REPOSITORY --json tagName 2>&1
+          if ($LASTEXITCODE -eq 0) {
+              $releaseExists = $true
+          }
+
+          if ($releaseExists) {
+              $null = gh release upload $tag 'artifacts\GB-MikroAdmin.apk' --repo $env:GITHUB_REPOSITORY --clobber
+              if ($LASTEXITCODE -ne 0) { throw 'No se pudo reemplazar el APK del release.' }
+          }
+          else {
+              git tag $tag
+              if ($LASTEXITCODE -ne 0) { throw "No se pudo crear el tag $tag." }
+              git push origin $tag
+              if ($LASTEXITCODE -ne 0) { throw "No se pudo subir el tag $tag." }
+
+              $notes = "Descarga el APK y abrelo en el telefono para instalar la app o actualizarla. Requiere Android 8.0 o superior.`n`nSi tienes instalada una version de depuracion (Debug), desinstalala antes de instalar esta version firmada."
+              $null = gh release create $tag 'artifacts\GB-MikroAdmin.apk' --repo $env:GITHUB_REPOSITORY `
+                  --title "Mikro Admin v$version" `
+                  --notes $notes
+              if ($LASTEXITCODE -ne 0) { throw 'No se pudo crear el release.' }
+          }
+
+          $releaseUrl = gh release view $tag --repo $env:GITHUB_REPOSITORY --json url --jq '.url'
+          Write-Host "Release publicado: $releaseUrl" -ForegroundColor Green
+          Write-Host "Descarga directa: https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download/GB-MikroAdmin.apk" -ForegroundColor Green

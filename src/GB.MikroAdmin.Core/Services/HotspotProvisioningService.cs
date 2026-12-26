@@ -62,8 +62,6 @@ public sealed class HotspotProvisioningService : IHotspotProvisioningService
         if (limit <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(limit), limit, "La duración del ticket debe ser mayor que cero.");
 
-        // Los códigos se acuñan primero para poder detectar un duplicado dentro del mismo lote
-        // sin haber creado ya parte de los usuarios en el router.
         if (!Enum.IsDefined(expiryMode))
             throw new ArgumentOutOfRangeException(nameof(expiryMode), expiryMode, "Modo de tiempo no valido.");
 
@@ -84,6 +82,8 @@ public sealed class HotspotProvisioningService : IHotspotProvisioningService
 
         cancellationToken.ThrowIfCancellationRequested();
 
+        // Los códigos se acuñan primero para poder detectar un duplicado dentro del mismo lote
+        // sin haber creado ya parte de los usuarios en el router.
         var codes = new Queue<string>(CoiningCodes(quantity));
         var seen = new HashSet<string>(codes, StringComparer.OrdinalIgnoreCase);
 

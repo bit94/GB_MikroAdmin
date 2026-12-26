@@ -4,6 +4,22 @@ Las fechas siguen el formato `AAAA-MM-DD`. Los cambios se agrupan por fase de tr
 
 ## [Sin publicar]
 
+### Añadido — publicación firmada del APK (2026-12-26)
+
+- **Descarga instalable en cualquier teléfono.** El repositorio publica un release en GitHub con el
+  APK Release firmado, con enlace directo estable:
+  `https://github.com/bit94/GB_MikroAdmin/releases/latest/download/GB-MikroAdmin.apk`.
+- **Firma de release separada de la de depuración.** La llave se guarda fuera del repositorio en
+  `~/.gb-mikroadmin` y se usan los scripts `01-crear-firma.cmd`, `guardar-contrasena.ps1` y
+  `02-publicar-apk.cmd`, adaptados de `GB.PersonalFinance`.
+- **Publicación automática con GitHub Actions.** Cada push a `master` o `main` ejecuta el flujo
+  `Publicar APK`: corre las pruebas, incrementa la versión (`patch`), compila y firma con secretos
+  del repositorio, sube el cambio de versión, crea el tag y publica el release. También se puede
+  lanzar a mano para `minor`, `major` o una versión exacta; el commit de versión del flujo no
+  vuelve a disparar otra publicación.
+- **Versión centralizada en el proyecto.** `ApplicationDisplayVersion` y `ApplicationVersion` se
+  controlan desde `GB.MikroAdmin.csproj`; se retiraron de `AndroidManifest.xml`.
+
 ### Añadido — modo de tiempo al crear tickets (2026-12-25)
 
 - **Tres formas de contar el tiempo.** El modal «Datos del ticket» permite elegir **Tiempo corrido**
