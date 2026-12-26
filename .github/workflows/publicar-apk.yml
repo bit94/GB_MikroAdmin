@@ -124,10 +124,14 @@ jobs:
         run: |
           $rawType = '${{ inputs.release_type }}'.Trim()
           if (-not $rawType) { $rawType = 'patch' }
-          $buildArgs = @('-SkipTests', '-SkipUpload', '-ReleaseType', (Get-Culture).TextInfo.ToTitleCase($rawType))
+          $buildArgs = @{
+              SkipTests = $true
+              SkipUpload = $true
+              ReleaseType = (Get-Culture).TextInfo.ToTitleCase($rawType)
+          }
           $explicitVersion = '${{ inputs.version }}'.Trim()
           if ($explicitVersion) {
-              $buildArgs += @('-Version', $explicitVersion)
+              $buildArgs.Version = $explicitVersion
           }
           & "$env:GITHUB_WORKSPACE\publicar_app_mikroadmin.ps1" @buildArgs
 
