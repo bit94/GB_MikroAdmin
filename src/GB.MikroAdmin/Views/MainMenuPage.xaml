@@ -29,6 +29,11 @@
 
       <Label Text="Ayuda" Style="{StaticResource SectionTitle}" />
       <Button Text="Guía de instalación" Command="{Binding GoToGuideCommand}" HeightRequest="52" />
+
+      <Label Text="{Binding AppVersion}"
+             Style="{StaticResource Caption}"
+             HorizontalOptions="Center"
+             Margin="0,10,0,0" />
     </VerticalStackLayout>
   </ScrollView>
 </ContentPage>

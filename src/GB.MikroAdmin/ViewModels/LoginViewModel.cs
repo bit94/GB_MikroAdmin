@@ -3,6 +3,7 @@ using GB.MikroAdmin.Core.Models;
 using GB.MikroAdmin.Core.Services;
 using GB.MikroAdmin.Services;
 using GB.MikroAdmin.Views;
+using Microsoft.Maui.ApplicationModel;
 
 namespace GB.MikroAdmin.ViewModels;
 
@@ -22,6 +23,7 @@ public sealed class LoginViewModel : ObservableObject
     private string _message = string.Empty;
     private bool _simulated = true;
     private bool _useTls = true;
+    private bool _isAdvancedOpen;
     private bool _isConnecting;
     private bool _isDiagnosing;
     private bool _isPasswordHidden = true;
@@ -52,7 +54,14 @@ public sealed class LoginViewModel : ObservableObject
         TrustDiagnosedCertificateCommand = new AsyncCommand(TrustDiagnosedCertificateAsync);
         ForgetCertificateCommand = new AsyncCommand(ForgetCertificateAsync);
         TogglePasswordCommand = new AsyncCommand(TogglePassword);
+        ToggleAdvancedCommand = new AsyncCommand(() =>
+        {
+            IsAdvancedOpen = !IsAdvancedOpen;
+            return Task.CompletedTask;
+        });
     }
+
+    public string AppVersion => $"Versión {AppInfo.Current.VersionString}";
 
     public string Host { get => _host; set => Set(ref _host, value); }
     public string Port { get => _port; set => Set(ref _port, value); }
@@ -78,10 +87,12 @@ public sealed class LoginViewModel : ObservableObject
         {
             if (Set(ref _simulated, value))
             {
-                // En simulado no hay TLS ni credenciales que valgan; se refleja para no confundir.
+                // El modo real siempre usa API-SSL/TLS; el simulado no necesita certificados.
+                UseTls = !value;
                 if (value)
-                    UseTls = false;
+                    IsAdvancedOpen = false;
                 Raise(nameof(RequiresCredentials));
+                Raise(nameof(ConnectButtonText));
             }
         }
     }
@@ -89,15 +100,25 @@ public sealed class LoginViewModel : ObservableObject
     public bool UseTls
     {
         get => _useTls;
-        set
-        {
-            if (Set(ref _useTls, value))
-                Raise(nameof(RequiresCredentials));
-        }
+        set => Set(ref _useTls, value);
     }
 
     /// <summary>En modo simulado no hace falta usuario ni contraseña reales.</summary>
     public bool RequiresCredentials => !Simulated;
+
+    public string ConnectButtonText => Simulated ? "Entrar en modo simulado" : "Conectar";
+
+    public bool IsAdvancedOpen
+    {
+        get => _isAdvancedOpen;
+        set
+        {
+            if (Set(ref _isAdvancedOpen, value))
+                Raise(nameof(AdvancedToggleText));
+        }
+    }
+
+    public string AdvancedToggleText => IsAdvancedOpen ? "Ocultar opciones" : "Certificado y diagnóstico TLS";
 
     public bool IsPasswordHidden
     {
@@ -179,6 +200,7 @@ public sealed class LoginViewModel : ObservableObject
     public ICommand TrustDiagnosedCertificateCommand { get; }
     public ICommand ForgetCertificateCommand { get; }
     public ICommand TogglePasswordCommand { get; }
+    public ICommand ToggleAdvancedCommand { get; }
 
     public async Task RestoreAsync()
     {
@@ -201,8 +223,9 @@ public sealed class LoginViewModel : ObservableObject
             Port = saved.Port.ToString();
             UserName = saved.UserName;
             Simulated = saved.Simulated;
-            UseTls = saved.UseTls;
+            UseTls = !saved.Simulated;
             TrustedThumbprint = saved.TrustedCertificateThumbprint ?? string.Empty;
+            IsAdvancedOpen = false;
             IsPasswordHidden = true;
 
             // Se rellena para no pedirla en cada arranque. El campo está enmascarado y la copia

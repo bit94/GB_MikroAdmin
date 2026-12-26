@@ -1,5 +1,6 @@
 using GB.MikroAdmin.Core.Services;
 using GB.MikroAdmin.Services;
+using Microsoft.Maui.ApplicationModel;
 
 namespace GB.MikroAdmin.ViewModels;
 
@@ -22,6 +23,8 @@ public abstract class PageViewModel : ObservableObject
     }
 
     public ConnectionState Connection { get; }
+
+    public string AppVersion => $"Versión {AppInfo.Current.VersionString}";
 
     public bool IsBusy
     {

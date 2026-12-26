@@ -4,6 +4,17 @@ Las fechas siguen el formato `AAAA-MM-DD`. Los cambios se agrupan por fase de tr
 
 ## [Sin publicar]
 
+### Cambiado — versión visible y pantalla de conexión minimalista (2026-12-26)
+
+- **Versión visible en la app.** Las pantallas de conexión e inicio muestran
+  `Versión X.Y.Z` con el valor real del APK.
+- **Conexión simulada y real separadas.** El interruptor **Modo simulado** muestra solo el botón
+  para entrar en simulado; al desactivarlo aparecen únicamente servidor, puerto, usuario y
+  contraseña.
+- **Opciones avanzadas ocultas.** La huella SHA-256 del certificado y el diagnóstico TLS quedan
+  dentro de **Certificado y diagnóstico TLS**, para no saturar la pantalla inicial. El modo real
+  usa siempre API-SSL/TLS.
+
 ### Añadido — publicación firmada del APK (2026-12-26)
 
 - **Descarga instalable en cualquier teléfono.** El repositorio publica un release en GitHub con el

@@ -6,77 +6,167 @@
              x:DataType="vm:LoginViewModel"
              Title="Conectar MikroTik">
   <ScrollView>
-    <VerticalStackLayout Padding="20" Spacing="10">
-      <Label Text="Mikro Admin" FontSize="26" FontAttributes="Bold" />
+    <VerticalStackLayout Padding="20,24,20,24" Spacing="14">
 
-      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-        <Switch IsToggled="{Binding Simulated}" />
-        <Label Grid.Column="1" Text="Modo simulado" VerticalOptions="Center" />
-      </Grid>
+      <Label Text="Mikro Admin"
+             Style="{StaticResource PageTitle}"
+             HorizontalOptions="Center" />
 
-      <Label Text="Conexión" Style="{StaticResource SectionTitle}" Margin="0,6,0,0" />
-      <Entry Placeholder="IP o DNS, ej. 192.168.88.1" Text="{Binding Host}" />
-      <Entry Placeholder="Puerto API-SSL (8729)" Keyboard="Numeric" Text="{Binding Port}" />
-
-      <!-- En simulado no hay credenciales que valgan, así que se ocultan para no confundir. -->
-      <VerticalStackLayout Spacing="10" IsVisible="{Binding RequiresCredentials}">
-        <Entry Placeholder="Usuario" Text="{Binding UserName}" />
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-          <Entry Placeholder="Contraseña" IsPassword="{Binding IsPasswordHidden}" Text="{Binding Password}" />
-          <Button Grid.Column="1"
-                  Text="{Binding PasswordToggleText}"
-                  Command="{Binding TogglePasswordCommand}"
-                  Style="{StaticResource SecondaryButton}"
-                  Padding="12,6"
-                  MinimumWidthRequest="84" />
+      <Border Style="{StaticResource Card}" Padding="14,10">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <Label Text="Modo simulado" FontSize="15" VerticalOptions="Center" />
+          <Switch Grid.Column="1"
+                  IsToggled="{Binding Simulated}"
+                  OnColor="{StaticResource Primary}" />
         </Grid>
-        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-          <Switch IsToggled="{Binding UseTls}" />
-          <Label Grid.Column="1" Text="Usar TLS / API-SSL" VerticalOptions="Center" />
-        </Grid>
-        <Entry Placeholder="Huella SHA-256 del certificado (opcional)"
-               Text="{Binding TrustedThumbprint}"
-               IsSpellCheckEnabled="False"
-               IsTextPredictionEnabled="False" />
-        <Button Text="Olvidar certificado confiado"
-                Command="{Binding ForgetCertificateCommand}"
-                IsVisible="{Binding HasTrustedCertificate}"
-                Style="{StaticResource SecondaryButton}"
-                Padding="12,6" />
-      </VerticalStackLayout>
-
-      <Button Text="Conectar" Command="{Binding ConnectCommand}" IsEnabled="{Binding IsConnecting, Converter={StaticResource Invert}}" />
-      <Label Text="{Binding Message}" IsVisible="{Binding HasMessage}"
-             TextColor="{StaticResource StateExpired}" FontSize="13" LineBreakMode="WordWrap" />
-
-      <Label Text="Diagnóstico TLS" Style="{StaticResource SectionTitle}" />
-      <Button Text="Probar conexión TLS"
-              Command="{Binding DiagnoseCommand}"
-              IsEnabled="{Binding IsDiagnosing, Converter={StaticResource Invert}}" />
-      <Border Style="{StaticResource Card}" IsVisible="{Binding HasDiagnosticReport}">
-        <VerticalStackLayout Spacing="8">
-          <Label Text="{Binding DiagnosticReport}" FontSize="12" LineBreakMode="WordWrap" />
-          <Label Text="{Binding DiagnosticLogPath}" Style="{StaticResource Caption}" />
-          <Button Text="Confiar en este certificado"
-                  Command="{Binding TrustDiagnosedCertificateCommand}"
-                  IsVisible="{Binding CanTrustDiagnosedCertificate}"
-                  IsEnabled="{Binding IsDiagnosing, Converter={StaticResource Invert}}"
-                  Style="{StaticResource SecondaryButton}" Padding="12,6" />
-          <HorizontalStackLayout Spacing="8">
-            <Button Text="Copiar informe" Command="{Binding CopyDiagnosticCommand}"
-                    IsEnabled="{Binding IsDiagnosing, Converter={StaticResource Invert}}"
-                    Style="{StaticResource SecondaryButton}" Padding="12,6" />
-            <Button Text="Compartir" Command="{Binding ShareDiagnosticCommand}"
-                    IsEnabled="{Binding IsDiagnosing, Converter={StaticResource Invert}}"
-                    Style="{StaticResource SecondaryButton}" Padding="12,6" />
-          </HorizontalStackLayout>
-        </VerticalStackLayout>
       </Border>
 
-      <Button Text="Abrir guía de instalación"
+      <!-- Modo simulado: no hace falta ningun dato del router. -->
+      <VerticalStackLayout IsVisible="{Binding Simulated}" Spacing="12">
+        <Button Text="Entrar en modo simulado"
+                Style="{StaticResource PrimaryButton}"
+                Command="{Binding ConnectCommand}"
+                IsEnabled="{Binding IsConnecting, Converter={StaticResource Invert}}" />
+        <Label Text="{Binding Message}" IsVisible="{Binding HasMessage}"
+               TextColor="{StaticResource StateExpired}" FontSize="13"
+               LineBreakMode="WordWrap" HorizontalTextAlignment="Center" />
+      </VerticalStackLayout>
+
+      <!-- Modo real: solo lo esencial; certificado y diagnostico van en opciones avanzadas. -->
+      <VerticalStackLayout IsVisible="{Binding RequiresCredentials}" Spacing="12">
+        <Border Style="{StaticResource Card}" Padding="14">
+          <VerticalStackLayout Spacing="12">
+            <Grid ColumnDefinitions="2*,*" ColumnSpacing="10">
+              <VerticalStackLayout Spacing="6">
+                <Label Text="Servidor" Style="{StaticResource FieldLabel}" />
+                <Border Style="{StaticResource InputBorder}">
+                  <Entry Placeholder="192.168.88.1"
+                         Keyboard="Url"
+                         Text="{Binding Host}"
+                         BackgroundColor="Transparent" />
+                </Border>
+              </VerticalStackLayout>
+              <VerticalStackLayout Grid.Column="1" Spacing="6">
+                <Label Text="Puerto" Style="{StaticResource FieldLabel}" />
+                <Border Style="{StaticResource InputBorder}">
+                  <Entry Placeholder="8729"
+                         Keyboard="Numeric"
+                         Text="{Binding Port}"
+                         BackgroundColor="Transparent" />
+                </Border>
+              </VerticalStackLayout>
+            </Grid>
+
+            <VerticalStackLayout Spacing="6">
+              <Label Text="Usuario" Style="{StaticResource FieldLabel}" />
+              <Border Style="{StaticResource InputBorder}">
+                <Entry Placeholder="admin"
+                       Text="{Binding UserName}"
+                       BackgroundColor="Transparent" />
+              </Border>
+            </VerticalStackLayout>
+
+            <VerticalStackLayout Spacing="6">
+              <Label Text="Contraseña" Style="{StaticResource FieldLabel}" />
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <Border Style="{StaticResource InputBorder}">
+                  <Entry Placeholder="Contraseña"
+                         IsPassword="{Binding IsPasswordHidden}"
+                         Text="{Binding Password}"
+                         BackgroundColor="Transparent" />
+                </Border>
+                <Button Grid.Column="1"
+                        Text="{Binding PasswordToggleText}"
+                        Command="{Binding TogglePasswordCommand}"
+                        Style="{StaticResource SecondaryButton}"
+                        HeightRequest="40"
+                        Padding="12,0"
+                        FontSize="13" />
+              </Grid>
+            </VerticalStackLayout>
+          </VerticalStackLayout>
+        </Border>
+
+        <Button Text="{Binding ConnectButtonText}"
+                Style="{StaticResource PrimaryButton}"
+                Command="{Binding ConnectCommand}"
+                IsEnabled="{Binding IsConnecting, Converter={StaticResource Invert}}" />
+
+        <Label Text="{Binding Message}" IsVisible="{Binding HasMessage}"
+               TextColor="{StaticResource StateExpired}" FontSize="13"
+               LineBreakMode="WordWrap" HorizontalTextAlignment="Center" />
+
+        <Button Text="{Binding AdvancedToggleText}"
+                Style="{StaticResource GhostButton}"
+                Command="{Binding ToggleAdvancedCommand}" />
+
+        <Border Style="{StaticResource Card}" Padding="14" IsVisible="{Binding IsAdvancedOpen}">
+          <VerticalStackLayout Spacing="12">
+            <VerticalStackLayout Spacing="6">
+              <Label Text="Huella SHA-256 (opcional)" Style="{StaticResource FieldLabel}" />
+              <Border Style="{StaticResource InputBorder}">
+                <Entry Placeholder="Certificado autofirmado"
+                       Text="{Binding TrustedThumbprint}"
+                       IsSpellCheckEnabled="False"
+                       IsTextPredictionEnabled="False"
+                       BackgroundColor="Transparent" />
+              </Border>
+            </VerticalStackLayout>
+
+            <Button Text="Olvidar certificado confiado"
+                    Command="{Binding ForgetCertificateCommand}"
+                    IsVisible="{Binding HasTrustedCertificate}"
+                    Style="{StaticResource SecondaryButton}"
+                    Padding="12,6" />
+
+            <BoxView HeightRequest="1" BackgroundColor="{StaticResource Border}" />
+
+            <Button Text="Probar conexión TLS"
+                    Command="{Binding DiagnoseCommand}"
+                    IsEnabled="{Binding IsDiagnosing, Converter={StaticResource Invert}}"
+                    Style="{StaticResource SecondaryButton}" />
+
+            <Border Style="{StaticResource Card}"
+                    BackgroundColor="{StaticResource SurfaceAlt}"
+                    IsVisible="{Binding HasDiagnosticReport}">
+              <VerticalStackLayout Spacing="8">
+                <Label Text="{Binding DiagnosticReport}" FontSize="12" LineBreakMode="WordWrap" />
+                <Label Text="{Binding DiagnosticLogPath}" Style="{StaticResource Caption}" />
+                <Button Text="Confiar en este certificado"
+                        Command="{Binding TrustDiagnosedCertificateCommand}"
+                        IsVisible="{Binding CanTrustDiagnosedCertificate}"
+                        IsEnabled="{Binding IsDiagnosing, Converter={StaticResource Invert}}"
+                        Style="{StaticResource SecondaryButton}"
+                        Padding="12,6" />
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                  <Button Text="Copiar"
+                          Command="{Binding CopyDiagnosticCommand}"
+                          IsEnabled="{Binding IsDiagnosing, Converter={StaticResource Invert}}"
+                          Style="{StaticResource SecondaryButton}"
+                          Padding="10,6"
+                          FontSize="13" />
+                  <Button Grid.Column="1"
+                          Text="Compartir"
+                          Command="{Binding ShareDiagnosticCommand}"
+                          IsEnabled="{Binding IsDiagnosing, Converter={StaticResource Invert}}"
+                          Style="{StaticResource SecondaryButton}"
+                          Padding="10,6"
+                          FontSize="13" />
+                </Grid>
+              </VerticalStackLayout>
+            </Border>
+          </VerticalStackLayout>
+        </Border>
+      </VerticalStackLayout>
+
+      <Button Text="Guía de instalación"
               Style="{StaticResource GhostButton}"
               Command="{Binding OpenGuideCommand}"
-              Margin="0,6,0,0" />
+              Margin="0,4,0,0" />
+
+      <Label Text="{Binding AppVersion}"
+             Style="{StaticResource Caption}"
+             HorizontalOptions="Center" />
     </VerticalStackLayout>
   </ScrollView>
 </ContentPage>
